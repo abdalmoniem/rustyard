@@ -7,6 +7,7 @@ use crate::home::home;
 use crate::layout::{layout, with_script};
 use crate::people::{Faces, contributor_files, local_faces};
 use crate::pictures::{LOGO_NOTICES, local_icons, program_logos};
+use crate::privacy::privacy_page;
 use crate::requests::{self, Requests, requests_page};
 use crate::rustyard::{DISCORD_REDIRECT_TARGET, SITE};
 use crate::star_chart::{own_star_times, star_chart_files, unix_now};
@@ -156,6 +157,7 @@ pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(S
         ("about/".into(), about_page(index, faces)),
         ("why/".into(), why_page(index)),
         ("code-signing/".into(), signing_page()),
+        ("privacy/".into(), privacy_page()),
     ];
     for app in &index.apps {
         out.push((format!("apps/{}/", app.id()), app_page(index, app)));

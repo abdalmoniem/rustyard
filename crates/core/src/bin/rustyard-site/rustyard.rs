@@ -11,8 +11,7 @@ pub(super) const GLAMA_CONNECTOR: &str = "https://glama.ai/mcp/connectors/io.git
 pub(super) const TO_REPO: &str = r#"referrerpolicy="origin""#;
 pub(super) const INSTALL_LINE: &str = "irm https://rustyard.store/install.ps1 | iex";
 pub(super) const SAFETY: &str = "Rustyard checks where software comes from, not what it does. Being open source or written in Rust does not make software safe.";
-pub(super) const PRIVACY: &str =
-    "No accounts, cookies or tracking. Search runs in your browser and nothing you type leaves it.";
+pub(super) const PRIVACY: &str = r#"No accounts, cookies or ads. We count searches that find nothing, without saving who searched. <a href="/privacy/">How it works</a>"#;
 pub(super) const REPLACES: &str = "Mac App Store, Microsoft Store or Setapp";
 
 pub(super) struct InstallMethod {

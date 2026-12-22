@@ -30,6 +30,8 @@ web-sys = { version = "0.3", features = [
     "Element",
     "Event",
     "EventTarget",
+    "Headers",
+    "HtmlButtonElement",
     "HtmlElement",
     "HtmlInputElement",
     "HtmlTimeElement",
@@ -37,6 +39,9 @@ web-sys = { version = "0.3", features = [
     "Navigator",
     "Node",
     "NodeList",
+    "RequestCache",
+    "RequestInit",
+    "Response",
     "Storage",
     "Window",
 ] }
