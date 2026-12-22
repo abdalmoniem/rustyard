@@ -271,8 +271,8 @@ mod tests {
             ]
         );
         assert!(agents.contains("<pre><code>GET https://"));
-        assert_eq!(commands(&home(&index)).len(), Os::ALL.len());
-        for html in [get_page(&index), agents, home(&index)] {
+        assert_eq!(commands(&home(&index, &Requests::default())).len(), Os::ALL.len());
+        for html in [get_page(&index), agents, home(&index, &Requests::default())] {
             assert!(!html.contains("<button type=\"button\" class=\"copy"), "no dead button");
         }
     }
@@ -300,7 +300,7 @@ mod tests {
         let get = get_page(&index);
         assert!(get.contains(&format!("<h2>{}In a terminal</h2>", pixel("tools"))));
         assert_eq!(get.matches(r#"class="px""#).count(), 1);
-        let home = home(&index);
+        let home = home(&index, &Requests::default());
         assert_eq!(home.matches(&format!("<li>{}<h3>", pixel("search"))).count(), 1);
         assert!(about_page(&index, &Faces::default()).contains(r#"<h3>Add an app</h3>"#));
     }
@@ -330,7 +330,7 @@ mod tests {
                 assert!(about.contains(&format!(r#""{l}""#)), "{}", p.name);
             }
         }
-        let home = home(&index);
+        let home = home(&index, &Requests::default());
         for p in &PEOPLE {
             assert!(home.contains(&format!(r#""name":"{}""#, p.name)), "{}", p.name);
         }

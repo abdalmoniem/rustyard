@@ -1,22 +1,27 @@
 use std::cell::{Cell, RefCell};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 
-use js_sys::{Array, JsString, Object};
+use js_sys::{Array, Function, JsString, Object, Reflect};
 use rustyard_core::api::coverage;
 use rustyard_core::manifest::Relation;
 use rustyard_core::search::MOST_FEATURES;
 use wasm_bindgen::JsCast;
+use wasm_bindgen::closure::Closure;
+use wasm_bindgen_futures::spawn_local;
 use web_sys::{
-    Document, Element, Event, FocusOptions, HtmlElement, HtmlInputElement, HtmlSelectElement, KeyboardEvent, Node,
-    ScrollBehavior, ScrollIntoViewOptions, Url, Window,
+    Document, Element, Event, FocusOptions, HtmlButtonElement, HtmlElement, HtmlInputElement, HtmlSelectElement,
+    KeyboardEvent, Node, ScrollBehavior, ScrollIntoViewOptions, Url, Window,
 };
 
 use crate::dom::{data, elements, first, on};
 use crate::search::{Search, need_ids, parse_os, query_for};
+use crate::votes;
+use crate::wanted::{Offer, Open, missed, offer, open_requests};
 
 const PAGE: usize = 24;
+const COUNT_AFTER_IDLE_MS: i32 = 2000;
 const DROP_IN: (&str, &str) = ("Drop-in for ", "Same job, same way of working.");
 const SIMILAR: (&str, &str) = ("Like ", "Covers much of the same, but works its own way.");
 
@@ -48,6 +53,8 @@ struct Empty {
     title: HtmlElement,
     nothing_found: String,
     hint: Option<HtmlElement>,
+    ask: HtmlButtonElement,
+    said: Element,
 }
 
 struct Unknown {
@@ -62,6 +69,12 @@ struct Catalog {
     grid: Element,
     count: Element,
     none: Empty,
+    other: Option<HtmlElement>,
+    open: Vec<Open>,
+    asked: RefCell<Option<(String, &'static str)>>,
+    results: Cell<usize>,
+    counted_terms: RefCell<HashSet<String>>,
+    idle_timer: Cell<i32>,
     shelves: Vec<HtmlElement>,
     cat_chips: Vec<HtmlElement>,
     features: Option<Features>,
@@ -142,6 +155,15 @@ pub fn start(window: &Window, document: &Document, system: &'static str) {
         grid,
         count,
         none,
+        other: html("other"),
+        open: by_id("open-requests")
+            .and_then(|el| el.text_content())
+            .map(|json| open_requests(&json))
+            .unwrap_or_default(),
+        asked: RefCell::new(None),
+        results: Cell::new(0),
+        counted_terms: RefCell::default(),
+        idle_timer: Cell::new(0),
         input,
         filter,
         all,
@@ -209,6 +231,8 @@ fn empty(el: HtmlElement) -> Option<Empty> {
     Some(Empty {
         nothing_found: title.text_content().unwrap_or_default(),
         hint: first(el.query_selector("p")),
+        ask: first(el.query_selector("button"))?,
+        said: first(el.query_selector("[role=status]"))?,
         title,
         el,
     })
@@ -497,21 +521,103 @@ impl Catalog {
             let next = (PAGE as i64).min(n as i64 - limit as i64);
             more.set_text_content(Some(&format!("Show {next} more")));
         }
-        self.say_none(n == 0, nothing.as_deref());
+        self.results.set(n);
+        self.say_none(n == 0, &query, nothing.as_deref());
+        if let Some(other) = &self.other {
+            other.set_hidden(n == 0);
+        }
         self.say_unknown(unknown);
         for shelf in &self.shelves {
             shelf.set_hidden(!query.is_empty());
         }
     }
 
-    fn say_none(&self, empty: bool, nothing: Option<&str>) {
+    fn filtered(&self) -> bool {
+        !(self.category.borrow().is_empty() && self.os.borrow().is_empty() && self.need.borrow().is_empty())
+    }
+
+    fn offer_for(&self, query: &str) -> Option<Offer> {
+        offer(query, self.filtered(), &self.open)
+    }
+
+    fn say_none(&self, empty: bool, query: &str, nothing: Option<&str>) {
         let none = &self.none;
+        let offer = self.offer_for(query).filter(|_| empty);
+        let title = match (nothing, offer) {
+            (Some(nothing), _) => nothing.to_owned(),
+            (None, Some(_)) => format!("We don’t list a Rust version of “{query}” yet"),
+            (None, None) => none.nothing_found.clone(),
+        };
+        none.title.set_text_content(Some(&title));
+        let voted = match offer {
+            Some(Offer::Vote(id)) if votes::has_voted(&self.window, id) => Some("You voted for this app."),
+            _ => None,
+        };
+        let asked = self.asked.borrow();
+        let said = asked.as_ref().filter(|(q, _)| q == query).map(|(_, said)| *said);
+        let said = said.or(voted).filter(|_| offer.is_some());
+        none.said.set_text_content(said);
+        none.ask.set_text_content(offer.map(Offer::button));
+        none.ask.set_hidden(offer.is_none() || said.is_some());
         none.el.set_hidden(!empty);
-        none.title
-            .set_text_content(Some(nothing.unwrap_or(&none.nothing_found)));
         if let Some(hint) = &none.hint {
             hint.set_hidden(nothing.is_some());
         }
+    }
+
+    fn ask(self: &Rc<Self>) {
+        let query = js_trim(&self.query());
+        let Some(offer) = self.offer_for(&query) else {
+            return;
+        };
+        let c = self.clone();
+        spawn_local(async move {
+            c.none.said.set_text_content(None);
+            let work = async {
+                match offer {
+                    Offer::Vote(id) => votes::vote(&c.window, id, true).await.map(|_| "Your vote is saved."),
+                    Offer::Request => votes::ask(&c.window, &query).await.map(|(_, said)| said),
+                }
+            };
+            let done = votes::busy(&c.document, &c.none.ask, work).await;
+            if js_trim(&c.query()) != query {
+                return;
+            }
+            match done {
+                Ok(said) => {
+                    c.asked.replace(Some((query.clone(), said)));
+                    c.say_none(c.results.get() == 0, &query, None);
+                }
+                Err(why) => c.none.said.set_text_content(Some(why)),
+            }
+        });
+    }
+
+    fn count_later(&self, count: &Function) {
+        self.window.clear_timeout_with_handle(self.idle_timer.get());
+        let timer = self
+            .window
+            .set_timeout_with_callback_and_timeout_and_arguments_0(count, COUNT_AFTER_IDLE_MS);
+        self.idle_timer.set(timer.unwrap_or(0));
+    }
+
+    fn count(&self) {
+        let Some(search) = &self.search else {
+            return;
+        };
+        let query = self.query();
+        let Some((term, kind)) = missed(&query, self.filtered(), self.results.get(), search.knows(&query)) else {
+            return;
+        };
+        let opted_out = Reflect::get(&self.window.navigator(), &"globalPrivacyControl".into());
+        if opted_out.is_ok_and(|on| on.is_truthy()) || !self.counted_terms.borrow_mut().insert(term.clone()) {
+            return;
+        }
+        let window = self.window.clone();
+        spawn_local(async move {
+            let body = [("term", term.into()), ("kind", kind.into())];
+            votes::call(&window, "POST", "misses", &body).await;
+        });
     }
 
     fn say_unknown(&self, unknown: Option<(String, &'static str)>) {
@@ -619,14 +725,15 @@ impl Catalog {
                 rows.push(&row);
             }
         }
-        let label = match (total, nothing) {
-            (0, Some(nothing)) => nothing.to_owned(),
-            (0, None) => format!("Nothing found for “{query}”"),
-            _ => format!("See all {}", plural(total, "result", "results")),
+        let (label, to) = match (total, nothing, self.offer_for(query)) {
+            (0, Some(nothing), _) => (nothing.to_owned(), "#apps"),
+            (0, None, Some(offer)) => (format!("Nothing found for “{query}”. {}", offer.button()), "#none"),
+            (0, None, None) => (format!("Nothing found for “{query}”"), "#apps"),
+            _ => (format!("See all {}", plural(total, "result", "results")), "#apps"),
         };
         if let Some(row) = self
             .span("all", &label)
-            .and_then(|all| self.option("suggest-all", "#apps", &[&all]))
+            .and_then(|all| self.option("suggest-all", to, &[&all]))
         {
             rows.push(&row);
         }
@@ -934,6 +1041,8 @@ impl Catalog {
     }
 
     fn listen(self: &Rc<Self>) {
+        let c = self.clone();
+        on(&self.none.ask, "click", move |_| c.ask());
         if let Some(more) = &self.more {
             let c = self.clone();
             let still = FocusOptions::new();
@@ -952,13 +1061,17 @@ impl Catalog {
                 }
             });
         }
+        let c = self.clone();
+        let count = Closure::<dyn FnMut()>::new(move || c.count()).into_js_value();
+        let count: Function = count.unchecked_into();
         for field in self.fields() {
-            let (c, from) = (self.clone(), field.clone());
+            let (c, from, count) = (self.clone(), field.clone(), count.clone());
             on(field, "input", move |_| {
                 c.mirror(&from);
                 c.list_features();
                 c.remember();
                 c.fresh();
+                c.count_later(&count);
             });
             if let Some(form) = field.form() {
                 let c = self.clone();
@@ -1023,13 +1136,18 @@ impl Catalog {
             on(suggest, "mousedown", |e| e.prevent_default());
             let c = self.clone();
             on(suggest, "click", move |e| {
-                let to_all = e
+                let to = e
                     .target()
                     .and_then(|t| t.dyn_into::<Element>().ok())
-                    .and_then(|t| t.closest(r##"a[href="#apps"]"##).ok().flatten());
-                if to_all.is_some() {
-                    c.close();
+                    .and_then(|t| t.closest(r##"a[href^="#"]"##).ok().flatten());
+                let Some(to) = to else {
+                    return;
+                };
+                if to.get_attribute("href").as_deref() == Some("#none") && !c.none.ask.hidden() {
+                    e.prevent_default();
+                    let _ = c.none.ask.focus();
                 }
+                c.close();
             });
         }
         for chip in &self.cat_chips {

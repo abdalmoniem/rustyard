@@ -459,6 +459,9 @@ a.stat:hover { background: var(--hover); color: var(--body); }
 .empty { padding: 48px 24px; text-align: center; border: 1px dashed var(--edge-hover); border-radius: 18px; color: var(--body); }
 .empty h3 { margin: 0 0 6px; font-size: 17px; }
 .empty p { margin: 0 auto; max-width: 46ch; }
+.empty .ask-row { margin-top: 20px; }
+.empty .ask-row:has([hidden]) { display: none; }
+.empty .said { margin-top: 16px; font-weight: 600; }
 
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr)); gap: 18px; }
 .card {

@@ -48,7 +48,7 @@ impl Requests {
         Ok(Self(Some(answer.requests)))
     }
 
-    fn sorted<'a>(&'a self, index: &'a Index) -> (Vec<&'a Request>, Vec<(&'a Request, &'a Incumbent)>) {
+    pub(super) fn sorted<'a>(&'a self, index: &'a Index) -> (Vec<&'a Request>, Vec<(&'a Request, &'a Incumbent)>) {
         let mut all: Vec<&Request> = self.0.iter().flatten().collect();
         all.sort_by(|a, b| {
             b.votes

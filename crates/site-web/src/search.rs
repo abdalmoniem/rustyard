@@ -1,7 +1,7 @@
 use rustyard_core::api::{self, Coverage};
 use rustyard_core::features::Feature;
 use rustyard_core::platform::Os;
-use rustyard_core::registry::Index;
+use rustyard_core::registry::{Index, normalize};
 use rustyard_core::search::{self, Found, Hit, Query};
 use rustyard_core::wording;
 use serde_json::{Value, json};
@@ -110,6 +110,18 @@ impl Search {
         search::search(&self.index, query, os)
     }
 
+    /// Whether an app here is called `query`, or replaces a program that is.
+    pub fn knows(&self, query: &str) -> bool {
+        let key = normalize(query);
+        let is_it = |name: &String| normalize(name) == key;
+        let replaced = self.index.incumbent(query);
+        replaced.is_some_and(|program| !self.index.alternatives_for(program).is_empty())
+            || self.index.apps.iter().any(|app| {
+                let m = &app.manifest;
+                is_it(&m.id) || is_it(&m.name) || m.binaries.iter().any(is_it)
+            })
+    }
+
     pub fn find(&self, q: &Query) -> Found<'_> {
         search::find(&self.index, q)
     }
@@ -173,6 +185,17 @@ mod tests {
 
     fn bundled() -> Search {
         Search::from_index(Index::parse(registry::bundled().as_bytes()).unwrap())
+    }
+
+    #[test]
+    fn knows_apps_and_the_programs_they_replace_by_any_name() {
+        let site = bundled();
+        for name in ["VS Code", "vscode", "visual studio code", "ripgrep", "rg"] {
+            assert!(site.knows(name), "{name}");
+        }
+        for name in ["", "Blender", "video editor", "ripgre"] {
+            assert!(!site.knows(name), "{name}");
+        }
     }
 
     #[test]

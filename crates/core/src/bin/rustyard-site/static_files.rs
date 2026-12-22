@@ -212,7 +212,7 @@ mod tests {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         let style = asset("style.css");
         assert!(style.starts_with("/style.css?v=") && style.len() == "/style.css?v=".len() + 10);
-        let home = home(&index);
+        let home = home(&index, &Requests::default());
         assert!(home.contains(&format!("\"{style}\"")));
         assert!(!home.contains("\"/style.css\""), "style.css without a version");
         assert!(not_found().contains(&style));

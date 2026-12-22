@@ -3,6 +3,7 @@ use crate::cards::card;
 use crate::get_page::{install_command, install_systems};
 use crate::layout::{command, features, icon, json_ld, layout, os_icon};
 use crate::people::{contributed, own_contributed};
+use crate::requests::Requests;
 use crate::rustyard::{
     INSTALL_LINE, REPO, SAFETY, SITE, TO_REPO, has_setups, own_stars, rustyard_downloads, rustyard_version,
 };
@@ -19,6 +20,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
+const REQUESTS_DATA: &str = r#"<script type="application/json" id="open-requests">"#;
 const SEARCH_DATA: &str = r#"<script type="application/json" id="search-data">"#;
 
 pub(super) fn ink(category: &str) -> &'static str {
@@ -243,7 +245,13 @@ fn see_it(index: &Index) -> String {
     )
 }
 
-pub(super) fn home(index: &Index) -> String {
+fn open_requests(index: &Index, requests: &Requests) -> String {
+    let (open, _) = requests.sorted(index);
+    let open: Vec<Value> = open.iter().map(|r| json!({ "id": r.id, "name": r.name })).collect();
+    Value::Array(open).to_string().replace('<', "\\u003c")
+}
+
+pub(super) fn home(index: &Index, requests: &Requests) -> String {
     let added = own_contributed();
     let mut apps: Vec<&App> = index.apps.iter().collect();
     apps.sort_by(|a, b| {
@@ -323,11 +331,14 @@ pub(super) fn home(index: &Index) -> String {
         body,
         r#"</div>
 <p class="more-row"><button id="more" class="button big quiet" type="button" hidden>Show more</button></p>
-<div id="none" class="empty" hidden><h3>Nothing found</h3><p>Try what the software does, like “search” or “terminal”, or <a {TO_REPO} href="{REPO}/issues/new">suggest an application</a>.</p></div>
+<div id="none" class="empty" hidden><h3>Nothing found</h3><p>Try what the software does, like “search” or “terminal”.</p><p class="ask-row"><button type="button" class="button big" hidden></button></p><p class="said" role="status"></p></div>
+<p id="other" class="hint center">Not what you need? <a href="/requests/">Request an app</a></p>
 </section>
-{}{SEARCH_DATA}{}</script>
+{}{REQUESTS_DATA}{}</script>
+{SEARCH_DATA}{}</script>
 "#,
         star_history(),
+        open_requests(index, requests),
         search_data(index)
     );
     let mut graph = vec![json!({
@@ -392,7 +403,7 @@ mod tests {
     use super::*;
     use crate::shelves::{POPULAR_SHOWN, SWAP_ROWS};
     use crate::test_support::{
-        ARM_SETUP, ARM_ZIP, SETUP, SIGNING_LINK, ZIP, feature_list, index_with, index_with_a_claim, page_at,
+        ARM_SETUP, ARM_ZIP, SETUP, SIGNING_LINK, ZIP, feature_list, index_with, index_with_a_claim, page_at, requests,
     };
     use rustyard_core::registry::bundled;
     use rustyard_core::search;
@@ -401,7 +412,7 @@ mod tests {
     #[test]
     fn front_page_carries_the_search_data_and_the_popular_swaps() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        let html = home(&index);
+        let html = home(&index, &Requests::default());
         let start = html
             .find(r#"<script type="application/json" id="search-data">"#)
             .unwrap();
@@ -442,6 +453,31 @@ mod tests {
         let row = vscode.split("</a>").next().unwrap();
         assert!(row.contains("Zed"), "{row}");
         assert_eq!(html.matches(r#"<a class="swap""#).count(), SWAP_ROWS);
+    }
+
+    #[test]
+    fn the_front_page_carries_the_open_requests_as_data() {
+        let index = Index::parse(bundled().as_bytes()).unwrap();
+        let mut asked = requests();
+        asked.0.as_mut().unwrap()[2].name = "</script><script>alert(1)".into();
+        let html = home(&index, &asked);
+        let data = html
+            .split(REQUESTS_DATA)
+            .nth(1)
+            .unwrap()
+            .split("</script>")
+            .next()
+            .unwrap();
+        let data: Value = serde_json::from_str(data).unwrap();
+        let ids: Vec<u64> = data
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|r| r["id"].as_u64().unwrap())
+            .collect();
+        assert_eq!(ids, [1, 2, 3], "without the one that is ready");
+        assert_eq!(data[2]["name"], "</script><script>alert(1)");
+        assert!(!html.contains("issues/new\""));
     }
 
     fn index_with_claims() -> Index {
@@ -564,7 +600,7 @@ mod tests {
     #[test]
     fn the_front_page_has_the_yard_layout() {
         let index = index_with(&[ZIP, ARM_ZIP, SETUP, ARM_SETUP]);
-        let html = home(&index);
+        let html = home(&index, &Requests::default());
         let n = index.apps.len();
         assert!(html.contains(&format!(
             r#"There’s a <span class="rust"><img class="r" src="{}" width="106" height="106" alt="R">ust</span> alternative for that.</h1>"#,
@@ -680,7 +716,7 @@ mod tests {
     #[test]
     fn the_catalog_has_a_features_menu_with_each_feature_an_app_is_known_to_have() {
         let index = index_with_claims();
-        let html = home(&index);
+        let html = home(&index, &Requests::default());
         let at = |needle: &str| html.find(needle).unwrap();
         assert!(
             html.contains(r#"<div id="features" class="feats" hidden><button type="button" id="features-button""#),
@@ -732,7 +768,7 @@ mod tests {
     fn the_catalog_has_no_features_menu_without_features() {
         let index = Index::parse(bundled().as_bytes()).unwrap();
         assert!(index.features.is_empty(), "registry/index.json has no features");
-        let html = home(&index);
+        let html = home(&index, &Requests::default());
         assert!(!html.contains(r#"id="features""#) && !html.contains(r#"id="unknown""#));
         assert!(html.contains(&format!(
             "</button></div>\n</div>\n<p id=\"count\" class=\"shown\" aria-live=\"polite\">{} applications</p>\n<div class=\"grid\" id=\"grid\">",

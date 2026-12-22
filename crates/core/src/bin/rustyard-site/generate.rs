@@ -149,7 +149,7 @@ pub(super) fn not_found() -> String {
 
 pub(super) fn pages(index: &Index, faces: &Faces, requests: &Requests) -> Vec<(String, String)> {
     let mut out = vec![
-        (String::new(), home(index)),
+        (String::new(), home(index, requests)),
         ("get/".into(), get_page(index)),
         ("alternatives/".into(), alternatives_index(index)),
         (requests::PATH.into(), requests_page(index, requests)),
@@ -220,7 +220,7 @@ mod tests {
         );
 
         let index = Index::parse(bundled().as_bytes()).unwrap();
-        let plain = home(&index);
+        let plain = home(&index, &Requests::default());
         assert!(plain.contains(SCRIPT_SLOT));
         assert!(
             !with_script(&plain, None).contains("<script type=\"module\""),
