@@ -121,8 +121,8 @@ pub(super) fn layout(title: &str, description: &str, path: &str, body: &str) -> 
         (true, false) => r#" aria-current="true""#,
         _ => "",
     };
-    let (nav_apps, nav_alt, nav_agents, nav_about) =
-        (here("apps"), here("alternatives"), here("agents"), here("about"));
+    let (nav_apps, nav_alt, nav_requests) = (here("apps"), here("alternatives"), here("requests"));
+    let (nav_agents, nav_about) = (here("agents"), here("about"));
     let home_class = if path.is_empty() { r#" class="home""# } else { "" };
     let (gh, discord, links) = (github_mark(), discord_mark(), project_links());
     format!(
@@ -158,7 +158,7 @@ pub(super) fn layout(title: &str, description: &str, path: &str, body: &str) -> 
 <header class="top">
 <div class="top-in">
 <a class="brand" href="/"><img src="/favicon.png" width="36" height="36" alt=""><span>rustyard</span></a>
-<nav aria-label="Main"><a href="/#apps"{nav_apps}>Apps</a><a href="/alternatives/"{nav_alt}>Alternatives</a><a href="/agents/"{nav_agents}>For agents</a><a href="/about/"{nav_about}>About</a></nav>
+<nav aria-label="Main"><a href="/#apps"{nav_apps}>Apps</a><a href="/alternatives/"{nav_alt}>Alternatives</a><a href="/requests/"{nav_requests}>App Requests</a><a href="/agents/"{nav_agents}>For agents</a><a href="/about/"{nav_about}>About</a></nav>
 <div class="actions"><button class="theme-toggle" type="button" aria-label="Switch to dark mode" hidden>{THEME_ICONS}</button><a class="discord" href="/discord/" aria-label="Rustyard on Discord" title="Discord">{discord}</a><a class="star-split" {TO_REPO} href="{REPO}" aria-label="Star Rustyard on GitHub{count}"><span class="s">{gh}Star</span>{nav_count}</a><a class="button" href="/get/">Get<span class="long"> Rustyard</span></a></div>
 </div>
 </header>
@@ -167,7 +167,7 @@ pub(super) fn layout(title: &str, description: &str, path: &str, body: &str) -> 
 <footer class="bottom">
 <div class="yard"><img class="wordmark" src="{wordmark}" width="474" height="94" alt=""></div>
 <div class="bottom-in">
-<div class="row"><p>A team effort by <a href="/about/">{authors}</a>. Not affiliated with the Rust Foundation.</p><nav aria-label="Footer"><a href="/#apps">Apps</a><a href="/alternatives/">Alternatives</a>{links}<a href="/code-signing/">Code signing policy</a></nav></div>
+<div class="row"><p>A team effort by <a href="/about/">{authors}</a>. Not affiliated with the Rust Foundation.</p><nav aria-label="Footer"><a href="/#apps">Apps</a><a href="/alternatives/">Alternatives</a><a href="/requests/">App Requests</a>{links}<a href="/code-signing/">Code signing policy</a><a href="/privacy/">Privacy</a></nav></div>
 <div class="row"><p class="quiet">{PRIVACY}</p><div class="repo"><a class="pill" {TO_REPO} href="{REPO}">{footer_count}MIT licensed, open source</a><a class="gh-button" {TO_REPO} href="{REPO}" aria-label="Rustyard on GitHub">{gh}</a></div></div>
 </div>
 </footer>

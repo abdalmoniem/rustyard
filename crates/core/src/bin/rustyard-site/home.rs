@@ -3,7 +3,7 @@ use crate::cards::card;
 use crate::get_page::{install_command, install_systems};
 use crate::layout::{command, features, icon, json_ld, layout, os_icon};
 use crate::people::{contributed, own_contributed};
-use crate::requests::Requests;
+use crate::requests::{Requests, most_requested};
 use crate::rustyard::{
     INSTALL_LINE, REPO, SAFETY, SITE, TO_REPO, has_setups, own_stars, rustyard_downloads, rustyard_version,
 };
@@ -279,7 +279,7 @@ pub(super) fn home(index: &Index, requests: &Requests) -> String {
 {popular}</div>
 <img class="band" src="{band}" width="1596" height="252" alt="">
 </section>
-{stats}{see}{why}{swaps}{ranks}<section id="apps" class="catalog wrap" aria-labelledby="apps-title">
+{stats}{see}{why}{swaps}{ranks}{wanted}<section id="apps" class="catalog wrap" aria-labelledby="apps-title">
 <h2 id="apps-title">The catalog,<br><span>filtered your way.</span></h2>
 <p class="safe">{SAFETY}</p>
 <div class="filters">
@@ -299,6 +299,7 @@ pub(super) fn home(index: &Index, requests: &Requests) -> String {
         why = why_rustyard(),
         swaps = swaps(index),
         ranks = ranks(index),
+        wanted = most_requested(index, requests),
         all = app_count(n),
         screen = icon("screen"),
         windows = os_icon(Os::Windows),

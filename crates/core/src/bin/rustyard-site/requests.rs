@@ -6,6 +6,7 @@ use serde::Deserialize;
 use std::fmt::Write;
 
 pub(super) const PATH: &str = "requests/";
+const MOST_REQUESTED: usize = 3;
 const NOTE: &str = "Votes show what people want. They do not promise that an app will be built.";
 const EMPTY: &str = "No requests yet.";
 const UNREADABLE: &str = "Requests could not be loaded. Try again later.";
@@ -103,6 +104,22 @@ fn ready_row(r: &Request, program: &Incumbent) -> String {
         icon("arrow")
     );
     row(r, r#"<span class="flag ok">Ready</span>"#, &link)
+}
+
+pub(super) fn most_requested(index: &Index, requests: &Requests) -> String {
+    let (open, _) = requests.sorted(index);
+    if open.len() < MOST_REQUESTED {
+        return String::new();
+    }
+    let rows: String = open.into_iter().take(MOST_REQUESTED).map(open_row).collect();
+    format!(
+        "<section class=\"shelf wrap\">\n{}<ol class=\"requests\">\n{rows}</ol>\n</section>\n",
+        shelf_head(
+            "Most requested",
+            "Vote for the apps that need a Rust version. No account needed.",
+            Some(("All app requests", "/requests/"))
+        )
+    )
 }
 
 pub(super) fn requests_page(index: &Index, requests: &Requests) -> String {
@@ -214,6 +231,22 @@ mod tests {
         assert!(open.contains("<strong>Blender</strong>") && !open.contains("<strong>vscode</strong>"));
         assert!(ready.contains(r#"href="/alternatives/vscode/">See alternatives"#));
         assert!(ready.contains(&format!(r#"href="/alternatives/{}/">See alternatives"#, partial.id)));
+    }
+
+    #[test]
+    fn the_front_page_shows_the_three_most_wanted_once_there_are_three() {
+        let shelf = |list: &[(&str, u32, bool)]| most_requested(&index(), &requests(list));
+        let two = [("Blender", 3, false), ("Notion", 2, false), ("vscode", 9, false)];
+        assert_eq!(shelf(&two), "", "one that is ready does not count");
+        assert_eq!(most_requested(&index(), &Requests(None)), "");
+        let html = shelf(&[
+            ("A", 1, false),
+            ("Blender", 3, false),
+            ("Notion", 2, false),
+            ("Zoom Rooms", 4, false),
+        ]);
+        assert_eq!(html.matches("<li ").count(), 3);
+        assert!(html.contains("Zoom Rooms") && !html.contains("<strong>A</strong>"));
     }
 
     #[test]

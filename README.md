@@ -177,7 +177,7 @@ If your app is in the registry, add the badge to its README. It links to the app
 <table>
   <tr>
     <td width="50%" valign="top"><img src="docs/readme/icon-plus.svg" width="54" height="54" alt=""><br><b>Add an app</b><br>It takes a four-line file in <a href="registry/apps"><code>registry/apps</code></a> and a pull request.<br><a href="CONTRIBUTING.md#add-an-app">How to add an app →</a></td>
-    <td width="50%" valign="top"><img src="docs/readme/icon-bubble.svg" width="54" height="54" alt=""><br><b>Suggest one</b><br>Know a Rust app that belongs here and can't add it yourself?<br><a href="https://github.com/rustyardorg/rustyard/issues/new?template=app-suggestion.yml">Suggest it in an issue →</a></td>
+    <td width="50%" valign="top"><img src="docs/readme/icon-bubble.svg" width="54" height="54" alt=""><br><b>Suggest one</b><br>Know a Rust app that belongs here and can't add it yourself?<br><a href="https://github.com/rustyardorg/rustyard/issues/new?template=app-suggestion.yml">Suggest it in an issue →</a><br>Missing a Rust version of a program?<br><a href="https://rustyard.store/requests/">Ask or vote for it →</a></td>
   </tr>
 </table>
 

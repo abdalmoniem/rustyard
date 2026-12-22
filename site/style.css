@@ -118,7 +118,7 @@ code, pre, kbd { font-family: var(--mono); font-variant-ligatures: none; font-fe
 .discord:hover { background: rgb(60 40 20 / 0.06); }
 :root[data-theme="dark"] .discord:hover { background: rgb(255 255 255 / 0.06); }
 .discord svg { width: 17px; height: 17px; fill: currentColor; }
-@media (min-width: 901px) {
+@media (min-width: 1001px) {
   .discord { position: relative; }
   .top[data-at-top] .discord::before, .top[data-at-top] .discord::after { content: ""; position: absolute; opacity: 0.8; }
   .top[data-at-top] .discord::before {
@@ -792,9 +792,13 @@ h2 > .px { width: 36px; height: 36px; margin-right: 12px; vertical-align: -9px; 
   .detail { grid-template-columns: minmax(0, 1fr); }
   .side { position: static; }
 }
-@media (min-width: 821px) and (max-width: 900px) {
+@media (min-width: 821px) and (max-width: 1000px) {
   .discord { display: none; }
   .actions .long { display: none; }
+}
+@media (min-width: 821px) and (max-width: 940px) {
+  .top nav { gap: 0; }
+  .top nav a { padding: 9px 6px; font-size: 14px; }
 }
 @media (max-width: 820px) {
   .sole { grid-template-columns: minmax(0, 1fr); }

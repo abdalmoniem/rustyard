@@ -6,6 +6,7 @@ Rustyard grows through the people who add apps to it. Thank you for helping.
 | --- | --- |
 | Add an app | [Add an app](#add-an-app) |
 | Suggest an app without writing a file | [Open an app suggestion](https://github.com/rustyardorg/rustyard/issues/new?template=app-suggestion.yml) |
+| Ask for a Rust version of a program, or vote for one | [App Requests](https://rustyard.store/requests/) |
 | Say what an app can do | [Say what an app can do](#say-what-an-app-can-do) |
 | Look up a manifest field | [Manifest reference](#manifest-reference) |
 | Change Rustyard's code | [Work on Rustyard](#work-on-rustyard) |
