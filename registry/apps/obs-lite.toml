@@ -1,0 +1,13 @@
+name = "Obs Lite"
+repository = "https://github.com/25Dark25/ObsLite"
+description = "Lightweight screen recorder with an OBS Studio-style layout: H.264 to MP4, desktop audio and microphone, webcam overlay, replay buffer and global hotkeys. Not made by the OBS Project."
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/25Dark25/ObsLite/HEAD/site/apple-touch-icon.png"
+keywords = ["screen recorder", "screen recording", "screen capture", "replay buffer"]
+alternatives_to = [
+  { name = "obs-studio", relation = "partial",
+    notes = "Covers recording a display, window or region with desktop audio, a microphone and one webcam. Missing: streaming, scenes, several sources, filters, plugins and codecs other than H.264. Keep OBS Studio if you need any of those.",
+    compared_on = "windows",
+    checked = "2026-12-24" },
+]
