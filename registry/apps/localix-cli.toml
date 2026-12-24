@@ -1,0 +1,4 @@
+name = "Localix CLI"
+repository = "https://github.com/localixai/localix-cli"
+description = "A coding agent for the terminal, the editor and CI."
+category = "development"

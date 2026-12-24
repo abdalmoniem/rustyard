@@ -1,0 +1,12 @@
+name = "Furtherance"
+repository = "https://github.com/unobserved-io/Furtherance"
+description = "Tracks the time you spend on tasks, without tracking you."
+category = "productivity"
+gui = true
+
+[packages]
+homebrew-cask = "furtherance"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "furtherance-*.dmg"

@@ -1,0 +1,7 @@
+name = "tracexec"
+repository = "https://github.com/kxxt/tracexec"
+description = "Traces the programs a command starts, with their arguments and environment, and can launch a debugger on them."
+category = "development"
+
+[packages]
+cargo = "tracexec"

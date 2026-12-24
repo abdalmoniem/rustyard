@@ -1,0 +1,13 @@
+name = "Devo"
+repository = "https://github.com/7df-lab/devo"
+description = "A coding agent that works with DeepSeek, Qwen, Kimi, GLM and other models."
+category = "development"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "devo-desktop-*-win-*.exe"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "devo-desktop-*.AppImage"

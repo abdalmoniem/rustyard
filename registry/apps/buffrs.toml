@@ -1,0 +1,8 @@
+name = "Buffrs"
+repository = "https://github.com/helsing-ai/buffrs"
+description = "A package manager for Protocol Buffers."
+category = "development"
+
+[packages]
+homebrew = "buffrs"
+cargo = "buffrs"

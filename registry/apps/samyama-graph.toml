@@ -1,0 +1,4 @@
+name = "Samyama Graph"
+repository = "https://github.com/samyama-ai/samyama-graph"
+description = "A graph and vector database that speaks OpenCypher."
+category = "data"

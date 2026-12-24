@@ -1,0 +1,8 @@
+name = "gfold"
+repository = "https://github.com/nickgerace/gfold"
+description = "Shows the state of all your Git repositories in one list."
+category = "development"
+
+[packages]
+homebrew = "gfold"
+cargo = "gfold"

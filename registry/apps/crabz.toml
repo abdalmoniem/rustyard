@@ -1,0 +1,8 @@
+name = "crabz"
+repository = "https://github.com/sstadick/crabz"
+description = "Compresses and decompresses files on several CPU cores, in gzip and related formats."
+category = "terminal"
+
+[packages]
+homebrew = "crabz"
+cargo = "crabz"

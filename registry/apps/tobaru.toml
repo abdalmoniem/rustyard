@@ -1,0 +1,7 @@
+name = "tobaru"
+repository = "https://github.com/cfal/tobaru"
+description = "Forwards ports, with rules based on IP address and TLS name."
+category = "server"
+
+[packages]
+cargo = "tobaru"

@@ -1,0 +1,7 @@
+name = "nix-melt"
+repository = "https://github.com/nix-community/nix-melt"
+description = "Browses a Nix flake.lock file in the terminal."
+category = "development"
+
+[packages]
+cargo = "nix-melt"

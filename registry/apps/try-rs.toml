@@ -1,0 +1,8 @@
+name = "try-rs"
+repository = "https://github.com/tassiovirginio/try-rs"
+description = "Keeps short experiments in dated folders and finds them again."
+category = "terminal"
+
+[packages]
+homebrew = "try-rs"
+cargo = "try-rs"

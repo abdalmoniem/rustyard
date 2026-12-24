@@ -1,0 +1,17 @@
+name = "Lockbook"
+repository = "https://github.com/lockbook/lockbook"
+description = "Encrypted notes that sync between your devices."
+category = "productivity"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "lockbook-windows-setup-*.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "lockbook-macos.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "lockbook-linux-*.AppImage"

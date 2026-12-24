@@ -1,0 +1,5 @@
+name = "Raspirus"
+repository = "https://github.com/Raspirus/raspirus"
+description = "Scans files for malware with rules."
+category = "system"
+gui = true

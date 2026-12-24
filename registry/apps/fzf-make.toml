@@ -1,0 +1,8 @@
+name = "fzf-make"
+repository = "https://github.com/kyu08/fzf-make"
+description = "Finds and runs make, npm, pnpm, yarn, just and task commands with a fuzzy search and a preview."
+category = "development"
+
+[packages]
+homebrew = "fzf-make"
+cargo = "fzf-make"

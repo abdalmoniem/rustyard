@@ -1,0 +1,7 @@
+name = "phonto"
+repository = "https://github.com/museslabs/phonto"
+description = "Plays a video as the wallpaper on macOS and Wayland desktops, on the GPU."
+category = "system"
+
+[packages]
+cargo = "phonto"

@@ -1,0 +1,5 @@
+name = "VisiGrid"
+repository = "https://github.com/VisiGrid/VisiGrid"
+description = "A local spreadsheet made for the keyboard."
+category = "productivity"
+gui = true

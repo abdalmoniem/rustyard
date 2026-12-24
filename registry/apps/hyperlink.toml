@@ -1,0 +1,7 @@
+name = "hyperlink"
+repository = "https://github.com/untitaker/hyperlink"
+description = "Checks the links in a built website, made for CI."
+category = "development"
+
+[packages]
+cargo = "hyperlink"

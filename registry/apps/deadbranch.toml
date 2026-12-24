@@ -1,0 +1,7 @@
+name = "deadbranch"
+repository = "https://github.com/armgabrielyan/deadbranch"
+description = "Finds and deletes old Git branches, with a check first."
+category = "development"
+
+[packages]
+cargo = "deadbranch"

@@ -1,0 +1,15 @@
+name = "The Human Box"
+repository = "https://github.com/1homsi/thehumanbox"
+description = "A civilization sandbox where tribes invent languages, cultures and wars."
+category = "games"
+gui = true
+
+[install.windows]
+type = "zip"
+asset_pattern = "The-Human-Box-*-win.zip"
+arches = ["x86_64"]
+
+[install.linux]
+type = "appimage"
+asset_pattern = "The-Human-Box-*.AppImage"
+arches = ["x86_64"]

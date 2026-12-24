@@ -1,0 +1,8 @@
+name = "zet"
+repository = "https://github.com/yarrow/zet"
+description = "Finds the union, intersection and difference of files, treating each file as a set of lines."
+category = "terminal"
+
+[packages]
+homebrew = "zet"
+cargo = "zet"

@@ -1,0 +1,8 @@
+name = "rust-parallel"
+repository = "https://github.com/aaronriekenberg/rust-parallel"
+description = "Runs many commands at the same time, from input lines or arguments."
+category = "terminal"
+
+[packages]
+homebrew = "rust-parallel"
+cargo = "rust-parallel"

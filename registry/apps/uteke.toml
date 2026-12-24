@@ -1,0 +1,4 @@
+name = "Uteke"
+repository = "https://github.com/codecoradev/uteke"
+description = "Long-term memory for AI agents, stored on your own computer and reached over MCP."
+category = "development"

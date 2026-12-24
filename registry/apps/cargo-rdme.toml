@@ -1,0 +1,7 @@
+name = "cargo-rdme"
+repository = "https://github.com/orium/cargo-rdme"
+description = "Creates a crate's README from its Rust documentation."
+category = "development"
+
+[packages]
+cargo = "cargo-rdme"

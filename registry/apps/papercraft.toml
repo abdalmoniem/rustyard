@@ -1,0 +1,9 @@
+name = "Papercraft"
+repository = "https://github.com/rodrigorc/papercraft"
+description = "Unfolds 3D models into paper sheets you can print, cut and glue."
+category = "productivity"
+gui = true
+
+[install.macos]
+type = "dmg"
+asset_pattern = "Papercraft-*-MacOS.dmg"

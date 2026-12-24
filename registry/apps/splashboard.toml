@@ -1,0 +1,7 @@
+name = "splashboard"
+repository = "https://github.com/unhappychoice/splashboard"
+description = "Shows a dashboard you choose when a shell opens, such as git status, pull requests and the date."
+category = "terminal"
+
+[packages]
+cargo = "splashboard"

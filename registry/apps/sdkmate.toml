@@ -1,0 +1,4 @@
+name = "SDKMate"
+repository = "https://github.com/borenchan/sdkmate"
+description = "Installs and switches versions of developer toolchains, also per project."
+category = "development"

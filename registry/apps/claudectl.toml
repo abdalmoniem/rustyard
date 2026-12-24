@@ -1,0 +1,7 @@
+name = "claudectl"
+repository = "https://github.com/mercurialsolo/claudectl"
+description = "Watches and controls several coding agent sessions from one terminal."
+category = "development"
+
+[packages]
+cargo = "claudectl"

@@ -1,0 +1,8 @@
+name = "Darkly"
+repository = "https://github.com/darkly-art/darkly"
+description = "A painting program for artists."
+category = "productivity"
+gui = true
+
+[packages]
+cargo = "darkly"

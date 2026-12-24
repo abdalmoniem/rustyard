@@ -1,0 +1,7 @@
+name = "llmserve"
+repository = "https://github.com/AlexsJones/llmserve"
+description = "Picks a local language model and a backend in the terminal, and serves it."
+category = "development"
+
+[packages]
+cargo = "llmserve"

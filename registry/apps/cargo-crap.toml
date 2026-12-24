@@ -1,0 +1,7 @@
+name = "cargo-crap"
+repository = "https://github.com/minikin/cargo-crap"
+description = "Finds complex code with few tests in Rust, TypeScript and JavaScript projects, with CRAP scores."
+category = "development"
+
+[packages]
+cargo = "cargo-crap"

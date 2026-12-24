@@ -1,0 +1,5 @@
+name = "OpenMeters"
+repository = "https://github.com/httpsworldview/openmeters"
+description = "Audio meters for Linux, such as loudness, spectrum and stereo."
+category = "productivity"
+gui = true

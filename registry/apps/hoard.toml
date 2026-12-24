@@ -1,0 +1,17 @@
+name = "Hoard"
+repository = "https://github.com/rleeon/hoard"
+description = "Backs up game saves, keeps older versions and syncs them between computers."
+category = "games"
+gui = true
+
+[install.windows]
+type = "exe"
+asset_pattern = "Hoard_*-setup.exe"
+
+[install.macos]
+type = "dmg"
+asset_pattern = "hoard-desktop-*.dmg"
+
+[install.linux]
+type = "appimage"
+asset_pattern = "hoard-desktop-*.AppImage"

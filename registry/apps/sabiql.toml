@@ -1,0 +1,8 @@
+name = "sabiql"
+repository = "https://github.com/riii111/sabiql"
+description = "Browses and queries PostgreSQL, MySQL and SQLite in the terminal, with Vim keys."
+category = "data"
+
+[packages]
+homebrew = "sabiql"
+cargo = "sabiql"

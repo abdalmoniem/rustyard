@@ -1,0 +1,4 @@
+name = "rgx"
+repository = "https://github.com/brevity1swos/rgx"
+description = "Tests regular expressions in the terminal, with matches and capture groups shown as you type."
+category = "development"

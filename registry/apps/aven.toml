@@ -1,0 +1,7 @@
+name = "Aven"
+repository = "https://github.com/raine/aven"
+description = "A local-first task manager for people and agents."
+category = "productivity"
+
+[packages]
+cargo = "aven"

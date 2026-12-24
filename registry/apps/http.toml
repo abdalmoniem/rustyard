@@ -1,0 +1,13 @@
+name = "http"
+repository = "https://github.com/thecoshman/http"
+description = "A small HTTP server for sharing a folder from the command line."
+category = "server"
+binaries = ["http"]
+
+[packages]
+cargo = "https"
+
+[install.windows]
+type = "binary"
+asset_pattern = "http-v*.exe"
+arches = ["x86_64"]

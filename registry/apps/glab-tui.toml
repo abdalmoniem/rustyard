@@ -1,0 +1,7 @@
+name = "glab-tui"
+repository = "https://github.com/rcieri/glab-tui"
+description = "Issues, merge requests and pipelines from GitLab and GitHub in the terminal. Needs glab or gh."
+category = "development"
+
+[packages]
+homebrew = "glab-tui"

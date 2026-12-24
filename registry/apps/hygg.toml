@@ -1,0 +1,7 @@
+name = "hygg"
+repository = "https://github.com/kruseio/hygg"
+description = "Reads documents in the terminal with Vim-like keys."
+category = "terminal"
+
+[packages]
+cargo = "hygg"

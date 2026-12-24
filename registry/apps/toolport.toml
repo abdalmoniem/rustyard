@@ -1,0 +1,9 @@
+name = "Toolport"
+repository = "https://github.com/btsouth/toolport"
+description = "Keeps the MCP servers, skills and settings of your coding agents in one place."
+category = "development"
+gui = true
+
+[install.linux]
+type = "appimage"
+asset_pattern = "Toolport_*.AppImage"

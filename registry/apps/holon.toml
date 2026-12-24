@@ -1,0 +1,7 @@
+name = "Holon"
+repository = "https://github.com/holon-run/holon"
+description = "Runs AI agents that keep working in the background on your own computer."
+category = "development"
+
+[packages]
+cargo = "holon"

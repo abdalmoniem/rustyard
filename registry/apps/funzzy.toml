@@ -1,0 +1,8 @@
+name = "funzzy"
+repository = "https://github.com/cristianoliveira/funzzy"
+description = "Runs commands when files change, from a list of rules in the project."
+category = "development"
+
+[packages]
+homebrew = "funzzy"
+cargo = "funzzy"

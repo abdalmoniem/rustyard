@@ -1,0 +1,5 @@
+name = "DirPlayer"
+repository = "https://github.com/igorlira/dirplayer-rs"
+description = "Plays Shockwave (Adobe Director) games and movies."
+category = "games"
+gui = true

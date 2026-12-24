@@ -1,0 +1,7 @@
+name = "vproxy"
+repository = "https://github.com/0x676e67/vproxy"
+description = "An HTTP, HTTPS, SOCKS5 and MASQUE proxy server."
+category = "server"
+
+[packages]
+cargo = "vproxy"

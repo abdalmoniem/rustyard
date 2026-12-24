@@ -1,0 +1,7 @@
+name = "llmtrim"
+repository = "https://github.com/fkiene/llmtrim"
+description = "A local proxy that shortens requests to language model APIs."
+category = "development"
+
+[packages]
+cargo = "llmtrim"

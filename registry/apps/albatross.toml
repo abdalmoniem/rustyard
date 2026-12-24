@@ -1,0 +1,4 @@
+name = "Albatross"
+repository = "https://github.com/morganlinton/Albatross"
+description = "A coding agent for the terminal that shows which model handles each step."
+category = "development"
