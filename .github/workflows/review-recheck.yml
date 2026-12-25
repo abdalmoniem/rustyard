@@ -2,7 +2,8 @@ name: New app recheck
 
 # The New app check waits while VirusTotal is still analysing a file, or when
 # its free requests are used up, and writes in its comment when to look again.
-# This runs that check again once the time has come.
+# This runs that check again once the time has come. The source review stays out
+# of it for a draft or a pull request on `hold`.
 #
 # It also compares the current release of each app with the one that was
 # checked, for pull requests whose check passed, failed or needs a maintainer,
@@ -16,7 +17,8 @@ name: New app recheck
 # check starts, the New app check copies them into its next comment, and a
 # release that is there starts none. A release is its tag: files or commits
 # that change under a tag start one check, and after that a maintainer adds
-# `recheck`. Drafts and pull requests on `hold` start none until that is over.
+# `recheck`. A new release of a draft or of a pull request on `hold` starts none
+# until that is over.
 on:
   schedule:
     - cron: "23 * * * *"
@@ -135,7 +137,7 @@ jobs:
               --jq '[.state, .headRefOid, (.isDraft or any(.labels[]; .name == "hold"))] | @tsv')
             IFS=$'\t' read -r open head held <<<"$now"
             [ "$open" = OPEN ] && [ "$head" = "$sha" ] || continue
-            recheck=$(sed -n 's/^recheck=//p' <<<"$compared")
+            recheck=$(sed -n 's/^recheck=\(<!-- rustyard-review-rechecked: [0-9a-f ]* -->\)$/\1/p' <<<"$compared")
             if [ "$state" = success ] || { [ -n "$recheck" ] && [ "$held" = false ]; }; then
               gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$pr/labels/merge" > /dev/null 2>&1 || true
             fi

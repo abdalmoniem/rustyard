@@ -364,16 +364,70 @@ mod tests {
         assert_eq!(next(&format!("{failed}{swapped}\n"), &now("v1", Some("c1"), &[])), None);
     }
 
+    const RECHECK_WORKFLOW: &str = include_str!("../../../../../.github/workflows/review-recheck.yml");
+    const REVIEW_WORKFLOW: &str = include_str!("../../../../../.github/workflows/review.yml");
+
+    fn position(text: &str, part: &str) -> usize {
+        text.find(part).unwrap_or_else(|| panic!("no {part}"))
+    }
+
+    fn branch<'a>(text: &'a str, condition: &str) -> &'a str {
+        let from = position(text, condition);
+        let length = position(&text[from..], "\n            fi\n");
+        &text[from..from + length]
+    }
+
     #[test]
     fn the_recheck_workflow_asks_for_failed_and_undecided_pull_requests_too() {
-        let workflow = include_str!("../../../../../.github/workflows/review-recheck.yml");
-        assert!(workflow.contains("rustyard-registry outdated registry"));
-        assert!(workflow.contains(&format!("^{START}")));
-        for outcome in ["pass", "human", "fail"] {
-            assert!(workflow.contains(outcome), "{outcome}");
+        for part in [
+            "rustyard-registry outdated registry",
+            &format!("^{START}"),
+            "^<!-- rustyard-review-input: [0-9a-f]+ (pass|human|fail) -->$",
+        ] {
+            assert!(RECHECK_WORKFLOW.contains(part), "{part}");
         }
-        for file in [workflow, include_str!("../../../../../.github/workflows/review.yml")] {
+        for file in [RECHECK_WORKFLOW, REVIEW_WORKFLOW] {
             assert!(file.contains(&format!("^{RECHECKED}")));
+        }
+    }
+
+    #[test]
+    fn a_newer_release_starts_no_check_while_on_hold_or_when_it_already_started_one() {
+        let (_, newer) = RECHECK_WORKFLOW
+            .split_once("name: Check again when a newer release is out")
+            .unwrap();
+        let start = position(newer, "gh run rerun");
+        let live = position(newer, "now=$(gh pr view");
+        assert!(newer[live..].contains(r#"(.isDraft or any(.labels[]; .name == "hold"))"#));
+        for condition in [
+            r#"if [ "$held" = true ]; then"#,
+            r#"if [ -z "$recheck" ]; then"#,
+            r#"if ! remember "$pr" "$recheck"; then"#,
+        ] {
+            let at = position(newer, condition);
+            assert!(live < at && at < start, "{condition}");
+            assert!(branch(newer, condition).ends_with("continue"), "{condition}");
+        }
+        let first = &RECHECK_WORKFLOW[..RECHECK_WORKFLOW.len() - newer.len()];
+        assert!(branch(first, r#"if [ "$state" != success ]; then"#).contains(r#"[ "$held" = false ] || continue"#));
+    }
+
+    #[test]
+    fn a_submitted_file_name_is_never_taken_for_the_list_of_releases() {
+        let only_our_line = format!(r"^recheck=\({RECHECKED} [0-9a-f ]*{END}\)$");
+        assert!(RECHECK_WORKFLOW.contains(&only_our_line), "{only_our_line}");
+        let line = next_recheck("", &[now("v1", None, &[]), now("v2", None, &[])]).unwrap();
+        let keys = line.strip_prefix(RECHECKED).and_then(|l| l.strip_suffix(END)).unwrap();
+        assert!(
+            keys.chars().all(|c| c == ' ' || matches!(c, '0'..='9' | 'a'..='f')),
+            "{line}"
+        );
+    }
+
+    #[test]
+    fn the_source_review_and_the_merge_read_hold_and_draft_as_they_are_now() {
+        for replayed in ["github.event.pull_request.draft", "'hold'"] {
+            assert!(!REVIEW_WORKFLOW.contains(replayed), "{replayed}");
         }
     }
 

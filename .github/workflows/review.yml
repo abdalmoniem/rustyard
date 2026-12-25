@@ -27,7 +27,7 @@ name: New app check
 #   a maintainer.
 #   Claude is paid for, so `source` runs last, and not while another check has
 #   failed (❌) or waits (⏳). It reads each release once per pull request, and
-#   never a draft or one on `hold`.
+#   not when the pull request is a draft or on `hold` as the check starts.
 # - sandbox: its Linux programs run with --help, --version and no
 #   arguments, with no network and fake credentials, under strace.
 # - verdict: one comment with every check. The job fails only when a check
@@ -167,13 +167,15 @@ jobs:
         if: steps.read.outputs.apps != '0'
         env:
           GH_TOKEN: ${{ github.token }}
-          DRAFT: ${{ github.event.pull_request.draft }}
-          HOLD: ${{ contains(github.event.pull_request.labels.*.name, 'hold') }}
+          PR: ${{ github.event.pull_request.number }}
         run: |
+          # A re-run replays the event that started it, so its labels can be old.
+          now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.draft, any(.labels[]; .name == "hold")] | @tsv')
+          IFS=$'\t' read -r draft hold <<<"$now"
           limit=""
-          if [ "$DRAFT" = true ]; then
+          if [ "$draft" = true ]; then
             limit="the pull request is a draft. It runs once that is ready for review."
-          elif [ "$HOLD" = true ]; then
+          elif [ "$hold" = true ]; then
             limit="the pull request is on hold. It runs when a maintainer takes the hold label off and adds recheck."
           fi
           echo "claude_limit=$limit" >> "$GITHUB_OUTPUT"
@@ -671,7 +673,7 @@ jobs:
     needs: [review, approve, verdict, gate]
     if: >-
       always() && needs.gate.result == 'success' && needs.verdict.outputs.merge == 'true' &&
-      !github.event.pull_request.draft && !contains(github.event.pull_request.labels.*.name, 'hold')
+      needs.review.outputs.claude_limit == ''
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:

@@ -155,7 +155,7 @@ pub fn with_hashes(files: Vec<File>, download: &mut dyn FnMut(&str) -> Result<Ve
         .map(|f| File {
             sha256: f.sha256.or_else(|| {
                 let bytes = download(&f.url)
-                    .map_err(|e| println!("{}: not hashed: {e}", f.name))
+                    .map_err(|e| eprintln!("{}: not hashed: {e}", f.name))
                     .ok()?;
                 Some(net::hex(&<sha2::Sha256 as sha2::Digest>::digest(&bytes)))
             }),
