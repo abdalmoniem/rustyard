@@ -1,9 +1,10 @@
-use super::fits_main::{output, repository};
+use super::fits_main::{MAIN, output, repository};
 use serde::Deserialize;
 use serde::de::DeserializeOwned;
 use std::collections::BTreeMap;
 
 const ASKED_FOR_CHANGES: &str = "waiting on author";
+const MERGE: &str = "merge";
 const STOPPING_LABELS: [&str; 3] = ["hold", "blocked", ASKED_FOR_CHANGES];
 
 #[derive(Debug, Clone, Deserialize)]
@@ -12,6 +13,7 @@ struct PullRequest {
     state: String,
     is_draft: bool,
     head_ref_oid: String,
+    base_ref_name: String,
     labels: Vec<Label>,
     reviews: Vec<Review>,
 }
@@ -34,16 +36,31 @@ struct Author {
 
 #[derive(Debug, Clone, Deserialize)]
 struct Labeled {
+    event: LabelEvent,
     label: String,
     by: Option<String>,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+enum LabelEvent {
+    Labeled,
+    Unlabeled,
+}
+
+impl Labeled {
+    fn by_a_person(&self) -> bool {
+        self.by.as_deref() != Some("Bot")
+    }
+}
+
 pub(super) fn objections(pr: &str, head: &str) -> Result<(), Vec<String>> {
     let repo = repository();
-    let fields = "state,isDraft,headRefOid,labels,reviews";
+    let fields = "state,isDraft,headRefOid,baseRefName,labels,reviews";
     let pull: Vec<PullRequest> = ask(&["pr", "view", pr, "-R", &repo, "--json", fields])?;
     let events = format!("repos/{repo}/issues/{pr}/events?per_page=100");
-    let labeled = r#".[] | select(.event == "labeled") | {label: .label.name, by: .actor.type}"#;
+    let labeled =
+        r#".[] | select(.event == "labeled" or .event == "unlabeled") | {event, label: .label.name, by: .actor.type}"#;
     let labeled: Vec<Labeled> = ask(&["api", &events, "--paginate", "--jq", labeled])?;
     let [pull] = pull.as_slice() else {
         return Err(vec!["GitHub did not describe the pull request".into()]);
@@ -68,6 +85,9 @@ fn against(pull: &PullRequest, labeled: &[Labeled], head: &str) -> Vec<String> {
     if pull.head_ref_oid != head {
         found.push("it has a newer commit".to_string());
     }
+    if pull.base_ref_name != MAIN {
+        found.push(format!("its base branch is not {MAIN}"));
+    }
     if pull.is_draft {
         found.push("it is a draft".to_string());
     }
@@ -76,9 +96,13 @@ fn against(pull: &PullRequest, labeled: &[Labeled], head: &str) -> Vec<String> {
         .iter()
         .filter(|l| STOPPING_LABELS.contains(&l.name.as_str()));
     found.extend(stopping.map(|l| format!("it has the label {}", l.name)));
-    let by_a_person = |l: &Labeled| l.by.as_deref() != Some("Bot");
-    if labeled.iter().any(|l| l.label == ASKED_FOR_CHANGES && by_a_person(l)) {
+    let asked = |l: &Labeled| l.event == LabelEvent::Labeled && l.label == ASKED_FOR_CHANGES && l.by_a_person();
+    if labeled.iter().any(asked) {
         found.push("a maintainer asked its author for something".to_string());
+    }
+    let last_merge_label = labeled.iter().rfind(|l| l.label == MERGE);
+    if last_merge_label.is_some_and(|l| l.event == LabelEvent::Unlabeled && l.by_a_person()) {
+        found.push(format!("a maintainer took the {MERGE} label off"));
     }
     if changes_requested(&pull.reviews) {
         found.push("a review asks for changes".to_string());
@@ -100,7 +124,7 @@ mod tests {
 
     fn pull(change: impl Fn(&mut serde_json::Value)) -> PullRequest {
         let mut answer = serde_json::json!({
-            "state": "OPEN", "isDraft": false, "headRefOid": "abc",
+            "state": "OPEN", "isDraft": false, "headRefOid": "abc", "baseRefName": "main",
             "labels": [{"name": "new app"}, {"name": "waiting on maintainer"}], "reviews": []
         });
         change(&mut answer);
@@ -109,8 +133,16 @@ mod tests {
 
     fn by(label: &str, kind: Option<&str>) -> Labeled {
         Labeled {
+            event: LabelEvent::Labeled,
             label: label.into(),
             by: kind.map(str::to_string),
+        }
+    }
+
+    fn off(label: &str, kind: Option<&str>) -> Labeled {
+        Labeled {
+            event: LabelEvent::Unlabeled,
+            ..by(label, kind)
         }
     }
 
@@ -126,6 +158,40 @@ mod tests {
     fn a_pull_request_nobody_stopped_has_no_objection() {
         let labeled = [by("waiting on author", Some("Bot")), by("new app", Some("User"))];
         assert_eq!(against(&pull(|_| {}), &labeled, "abc"), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_pull_request_into_another_branch_is_left_to_a_maintainer() {
+        let elsewhere = pull(|p| p["baseRefName"] = "site/vote".into());
+        assert_eq!(against(&elsewhere, &[], "abc"), ["its base branch is not main"]);
+    }
+
+    #[test]
+    fn a_merge_label_a_person_took_off_stops_the_merge_until_it_is_added_again() {
+        let on = by("merge", Some("User"));
+        for who in [Some("User"), None] {
+            let taken_off = [on.clone(), off("merge", who), by("new app", Some("Bot"))];
+            assert_eq!(
+                against(&pull(|_| {}), &taken_off, "abc"),
+                ["a maintainer took the merge label off"],
+                "{who:?}"
+            );
+        }
+        for allowed in [
+            vec![on.clone(), off("merge", Some("Bot"))],
+            vec![on.clone(), off("merge", Some("User")), on.clone()],
+            vec![off("new app", Some("User")), off("waiting on author", Some("User"))],
+        ] {
+            assert_eq!(against(&pull(|_| {}), &allowed, "abc"), Vec::<String>::new());
+        }
+    }
+
+    #[test]
+    fn github_s_label_events_are_read() {
+        let read = |text| serde_json::from_str::<Labeled>(text).unwrap();
+        let taken_off = read(r#"{"event":"unlabeled","label":"merge","by":"User"}"#);
+        assert!(taken_off.event == LabelEvent::Unlabeled && taken_off.by_a_person());
+        assert!(!read(r#"{"event":"labeled","label":"merge","by":"Bot"}"#).by_a_person());
     }
 
     #[test]

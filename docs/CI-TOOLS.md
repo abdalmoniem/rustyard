@@ -75,10 +75,10 @@ Passes when `incumbents.toml` only gains programs that a submitted app names in 
 ### `submitted`
 
 ```
-rustyard-registry submitted <pull-request> <base-commit> <head-commit> <manifests-dir> <other-files.txt>
+rustyard-registry submitted <pull-request> <base-branch> <base-commit> <head-commit> <manifests-dir> <other-files.txt>
 ```
 
-Sorts the files a pull request changes. Writes the manifests it adds or changes to `<manifests-dir>` and the names of the files a maintainer has to read to `<other-files.txt>`, and prints how many apps it touches as workflow outputs. Fails when GitHub's list is empty, broken or shorter than the pull request, when the pull request moved on from `<head-commit>`, or when a path below `registry/apps/` is not a manifest. Run it in a clone of the repository, with `gh` signed in.
+Sorts the files a pull request changes. Writes the manifests it adds or changes to `<manifests-dir>` and the names of the files a maintainer has to read to `<other-files.txt>`, and prints how many apps it touches as workflow outputs. Fails when GitHub's list is empty, broken or shorter than the pull request, when the pull request moved on from `<head-commit>` or goes into another branch than `<base-branch>`, or when a path below `registry/apps/` is not a manifest. Run it in a clone of the repository, with `gh` signed in.
 
 ### `same-release`
 
@@ -110,7 +110,7 @@ Lays a pull request's changes over the current main's registry and validates the
 rustyard-registry objections <pull-request> <head-commit>
 ```
 
-Fails, and says why, when a pull request must not merge without a maintainer: it is closed or a draft, has a newer commit than `<head-commit>`, has the label `hold`, `blocked` or `waiting on author`, a person ever added `waiting on author`, or a review asks for changes. Needs `gh` signed in.
+Fails, and says why, when a pull request must not merge without a maintainer: it is closed or a draft, has a newer commit than `<head-commit>`, does not go into `main`, has the label `hold`, `blocked` or `waiting on author`, a person ever added `waiting on author`, a person took the `merge` label off, or a review asks for changes. Needs `gh` signed in.
 
 ### `published-file`
 

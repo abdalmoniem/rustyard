@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
 const REPO: &str = "rustyardorg/rustyard";
+pub(super) const MAIN: &str = "main";
 
 pub(super) fn fits_main(pr: &str) -> Result<(), Vec<String>> {
     let work = Folder::new().map_err(|e| vec![e])?;
@@ -29,14 +30,14 @@ fn lay_over_main(pr: &str, work: &Path) -> Result<Laid, String> {
     let repo = repository();
     let shallow = line("git", &["rev-parse", "--is-shallow-repository"])? == "true";
     let head = line("gh", &["api", &format!("repos/{repo}/pulls/{pr}"), "--jq", ".head.sha"])?;
-    fetch("main", shallow)?;
+    fetch(MAIN, shallow)?;
     let main = line("git", &["rev-parse", "FETCH_HEAD"])?;
     fetch(&head, shallow)?;
     let compare = format!("repos/{repo}/compare/{main}...{head}");
     let base = line("gh", &["api", &compare, "--jq", ".merge_base_commit.sha"])?;
     fetch(&base, shallow)?;
 
-    let files = pull_request_files(&repo, pr, &head)?;
+    let files = pull_request_files(&repo, pr, &head, MAIN)?;
 
     let registry = output("git", &["archive", &main, "registry"])?;
     let merged = work.join("merged");

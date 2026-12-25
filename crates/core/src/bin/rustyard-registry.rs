@@ -10,7 +10,7 @@ use resolve::check;
 use rustyard_core::policy::{now_secs, rfc3339};
 use std::path::Path;
 use std::process::ExitCode;
-use submitted::submitted;
+use submitted::{Base, submitted};
 use validate::{partials, print_valid};
 
 #[path = "rustyard-registry/advisories.rs"]
@@ -109,14 +109,16 @@ fn main() -> ExitCode {
         ["quotes", dir, ids @ ..] => quotes(Path::new(dir), ids),
         ["attach", dir, index, out] => attach(Path::new(dir), Path::new(index), Path::new(out)),
         ["incumbents-added", base, head, apps @ ..] => incumbents_added(Path::new(base), Path::new(head), apps),
-        ["submitted", pr, base, head, to, others] => submitted(pr, base, head, Path::new(to), Path::new(others)),
+        ["submitted", pr, branch, commit, head, to, others] => {
+            submitted(pr, &Base { branch, commit }, head, Path::new(to), Path::new(others))
+        }
         ["same-release", dir, comment, files @ ..] => same_release(Path::new(dir), Path::new(comment), files),
         ["outdated", dir, comment, files @ ..] => outdated(Path::new(dir), Path::new(comment), files),
         ["fits-main", pr] => fits_main(pr),
         ["objections", pr, head] => objections(pr, head),
         ["published-file", name, out] => published_file(name, Path::new(out)).map_err(|e| vec![e]),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> <apps> [--auto] [--merge-clean] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | objections <pull-request> <head-commit> | published-file <name> <out>"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> <apps> [--auto] [--merge-clean] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-branch> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | objections <pull-request> <head-commit> | published-file <name> <out>"
                 .into(),
         ]),
     };

@@ -15,9 +15,9 @@ name: New app check
 # - approve: a first-time contributor's workflow runs wait for a maintainer.
 #   This approves those of the checked commit, also when the last verdict is
 #   kept, but only for a pull request that adds manifests and at most the
-#   programs they name to incumbents.toml (only_new). Those files are data, so
-#   the runs use main's workflows and code. With any other change a maintainer
-#   approves them. No other job approves runs.
+#   programs they name to incumbents.toml, and goes into main (only_new). Those
+#   files are data, so the runs use main's workflows and code. With any other
+#   change a maintainer approves them. No other job approves runs.
 # - inspect: cargo-deny on its dependencies, each crate it builds from a copy
 #   in its repository compared with crates.io, fixed rules over its source, and
 #   the crates in its programs compared with that source.
@@ -134,12 +134,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.ref }}
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
           mkdir -p out
           cargo build -q -p rustyard-core --bin rustyard-registry
-          target/debug/rustyard-registry submitted "$PR" "$BASE_SHA" "$HEAD_SHA" out/submitted out/other-files.txt \
+          target/debug/rustyard-registry submitted "$PR" "$BASE" "$BASE_SHA" "$HEAD_SHA" out/submitted out/other-files.txt \
             > "$RUNNER_TEMP/submitted.txt"
           tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/submitted.txt"
           ls out/submitted
@@ -230,12 +231,12 @@ jobs:
         run: |
           approved=" "
           for _ in $(seq 1 6); do
-            if ! now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '.state + " " + .head.sha'); then
+            if ! now=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR" --jq '[.state, .base.ref, .head.sha] | join(" ")'); then
               sleep 10
               continue
             fi
-            if [ "$now" != "open $SHA" ]; then
-              echo "::notice::#$PR is closed or has a newer commit: no run approved."
+            if [ "$now" != "open main $SHA" ]; then
+              echo "::notice::#$PR is closed, has a newer commit or does not go into main: no run approved."
               exit 0
             fi
             runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs?head_sha=$SHA&event=pull_request&per_page=100" \
@@ -582,7 +583,7 @@ jobs:
           elif [ "$CLEARED" != true ]; then
             why="Claude's source review is not clean, or VirusTotal is not done."
           elif [ "$ONLY_NEW" != true ]; then
-            why="it changes more than new apps, so a maintainer merges it by hand."
+            why="it changes more than new apps or does not go into \`main\`, so a maintainer merges it by hand."
           else
             echo "merge=true" >> "$GITHUB_OUTPUT"
             echo "route=label" >> "$GITHUB_OUTPUT"
@@ -818,12 +819,16 @@ jobs:
           ROUTE: ${{ needs.verdict.outputs.route }}
           AUTO_MERGE: ${{ vars.AUTO_MERGE_CLEAN_APPS }}
         run: |
-          state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels,isDraft,headRefOid \
-            --jq '[.isDraft, .headRefOid, ([.labels[].name] | index("hold") != null, index("merge") != null, index("blocked") != null)] | @tsv')
-          IFS=$'\t' read -r draft head hold wanted blocked <<<"$state"
+          state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels,isDraft,headRefOid,baseRefName \
+            --jq '[.isDraft, .headRefOid, .baseRefName, ([.labels[].name] | index("hold") != null, index("merge") != null, index("blocked") != null)] | @tsv')
+          IFS=$'\t' read -r draft head base hold wanted blocked <<<"$state"
           if [ "$draft" = true ] || [ "$hold" = true ] || [ "$head" != "$SHA" ] ||
             { [ "$ROUTE" = label ] && [ "$wanted" != true ]; }; then
             echo "why=it changed, is a draft, is on hold or lost the merge label." >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$base" != main ]; then
+            echo "why=it does not go into \`main\`." >> "$GITHUB_OUTPUT"
             exit 0
           fi
           if [ "$blocked" = true ]; then

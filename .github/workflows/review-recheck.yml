@@ -45,11 +45,11 @@ jobs:
         run: |
           now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
           mkdir -p "$RUNNER_TEMP/checked"
-          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 300 --json number,baseRefOid,headRefOid,files,isDraft,labels \
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 300 --json number,baseRefName,baseRefOid,headRefOid,files,isDraft,labels \
             --jq '.[] | select([.files[].path | startswith("registry/apps/")] | any)
-              | [.number, .baseRefOid, .headRefOid, (.isDraft or any(.labels[]; .name == "hold"))] | @tsv' \
+              | [.number, .baseRefName, .baseRefOid, .headRefOid, (.isDraft or any(.labels[]; .name == "hold"))] | @tsv' \
             > "$RUNNER_TEMP/open.txt"
-          while IFS=$'\t' read -r pr base sha held <&3; do
+          while IFS=$'\t' read -r pr branch base sha held <&3; do
             comment="$RUNNER_TEMP/checked/$pr.md"
             gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate \
               --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .body' \
@@ -80,7 +80,7 @@ jobs:
               echo "::notice::#$pr: its comment does not name the release that was checked, so it is left alone"
               continue
             fi
-            printf '%s\t%s\t%s\t%s\t%s\n' "$pr" "$base" "$sha" "$run" "${state:-none}" >> "$RUNNER_TEMP/checked.txt"
+            printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$pr" "$branch" "$base" "$sha" "$run" "${state:-none}" >> "$RUNNER_TEMP/checked.txt"
           done 3< "$RUNNER_TEMP/open.txt"
           if [ -s "$RUNNER_TEMP/checked.txt" ]; then
             echo "compare=true" >> "$GITHUB_OUTPUT"
@@ -116,10 +116,10 @@ jobs:
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$body" > /dev/null
           }
           cargo build -q -p rustyard-core --bin rustyard-registry
-          while IFS=$'\t' read -r pr base sha run state <&3; do
+          while IFS=$'\t' read -r pr branch base sha run state <&3; do
             comment="$RUNNER_TEMP/checked/$pr.md"
             to="$RUNNER_TEMP/checked/$pr/submitted"
-            if ! input=$(target/debug/rustyard-registry submitted "$pr" "$base" "$sha" "$to" "$RUNNER_TEMP/checked/$pr/others.txt"); then
+            if ! input=$(target/debug/rustyard-registry submitted "$pr" "$branch" "$base" "$sha" "$to" "$RUNNER_TEMP/checked/$pr/others.txt"); then
               echo "::warning::#$pr: its manifests could not be read"
               continue
             fi
