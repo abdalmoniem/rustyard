@@ -4,11 +4,19 @@ name: New app recheck
 # its free requests are used up, and writes in its comment when to look again.
 # This runs that check again once the time has come.
 #
-# It also compares the current release of each app in a pull request with a
-# green `Malware check` with the one that was checked, and runs the check
-# again when a newer one is out. GitHub's merge button waits for that status.
-# A maintainer's `merge` label was for the release that was checked, so it
-# comes off.
+# It also compares the current release of each app with the one that was
+# checked, for pull requests whose check passed, failed or needs a maintainer,
+# and runs the check again when a newer one is out. A new release is what
+# usually fixes a failed check. A green `Malware check` was for the release
+# that was checked, so it is taken back, and so is a `merge` label. A pull
+# request whose comment does not name the release is left alone.
+#
+# The source review is paid for, so each release of an app starts at most one
+# check in a pull request. The app and release go into the comment before the
+# check starts, the New app check copies them into its next comment, and a
+# release that is there starts none. A release is its tag: files or commits
+# that change under a tag start one check, and after that a maintainer adds
+# `recheck`. Drafts and pull requests on `hold` start none until that is over.
 on:
   schedule:
     - cron: "23 * * * *"
@@ -36,12 +44,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           now=$(date -u +%Y-%m-%dT%H:%M:%SZ)
-          mkdir -p "$RUNNER_TEMP/green"
-          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 300 --json number,baseRefOid,headRefOid,files \
-            --jq '.[] | select([.files[].path | startswith("registry/apps/")] | any) | [.number, .baseRefOid, .headRefOid] | @tsv' \
+          mkdir -p "$RUNNER_TEMP/checked"
+          gh pr list -R "$GITHUB_REPOSITORY" --state open --limit 300 --json number,baseRefOid,headRefOid,files,isDraft,labels \
+            --jq '.[] | select([.files[].path | startswith("registry/apps/")] | any)
+              | [.number, .baseRefOid, .headRefOid, (.isDraft or any(.labels[]; .name == "hold"))] | @tsv' \
             > "$RUNNER_TEMP/open.txt"
-          while IFS=$'\t' read -r pr base sha <&3; do
-            comment="$RUNNER_TEMP/green/$pr.md"
+          while IFS=$'\t' read -r pr base sha held <&3; do
+            comment="$RUNNER_TEMP/checked/$pr.md"
             gh api "repos/$GITHUB_REPOSITORY/issues/$pr/comments" --paginate \
               --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .body' \
               > "$comment"
@@ -63,24 +72,31 @@ jobs:
             fi
             state=$(gh api "repos/$GITHUB_REPOSITORY/commits/$sha/status?per_page=100" \
               --jq '[.statuses[] | select(.context == "Malware check") | .state][0] // ""')
-            [ "$state" = success ] || continue
-            printf '%s\t%s\t%s\t%s\n' "$pr" "$base" "$sha" "$run" >> "$RUNNER_TEMP/green.txt"
+            if [ "$state" != success ]; then
+              [ "$held" = false ] || continue
+              grep -qE '^<!-- rustyard-review-input: [0-9a-f]+ (pass|human|fail) -->$' "$comment" || continue
+            fi
+            if ! grep -q '^<!-- rustyard-review-release: \[{' "$comment"; then
+              echo "::notice::#$pr: its comment does not name the release that was checked, so it is left alone"
+              continue
+            fi
+            printf '%s\t%s\t%s\t%s\t%s\n' "$pr" "$base" "$sha" "$run" "${state:-none}" >> "$RUNNER_TEMP/checked.txt"
           done 3< "$RUNNER_TEMP/open.txt"
-          if [ -s "$RUNNER_TEMP/green.txt" ]; then
-            echo "green=true" >> "$GITHUB_OUTPUT"
+          if [ -s "$RUNNER_TEMP/checked.txt" ]; then
+            echo "compare=true" >> "$GITHUB_OUTPUT"
           fi
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        if: steps.due.outputs.green == 'true'
+        if: steps.due.outputs.compare == 'true'
         with:
           ref: main
           persist-credentials: false
       - name: Install Rust
-        if: steps.due.outputs.green == 'true'
+        if: steps.due.outputs.compare == 'true'
         run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-        if: steps.due.outputs.green == 'true'
+        if: steps.due.outputs.compare == 'true'
       - name: Check again when a newer release is out
-        if: steps.due.outputs.green == 'true'
+        if: steps.due.outputs.compare == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -89,27 +105,59 @@ jobs:
             gh api "repos/$GITHUB_REPOSITORY/statuses/$1" -f context="Malware check" -f state=pending -f description="$3" \
               -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$2" > /dev/null
           }
+          remember() {
+            local id body="$RUNNER_TEMP/checked/$1/comment.md"
+            id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$1/comments" --paginate \
+              --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .id' | tail -n1)
+            [ -n "$id" ] || return 1
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$body.now" || return 1
+            cmp -s "$body.now" "$RUNNER_TEMP/checked/$1.md" || return 1
+            { grep -v '^<!-- rustyard-review-rechecked:' "$body.now"; echo "$2"; } > "$body"
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@$body" > /dev/null
+          }
           cargo build -q -p rustyard-core --bin rustyard-registry
-          while IFS=$'\t' read -r pr base sha run <&3; do
-            comment="$RUNNER_TEMP/green/$pr.md"
-            to="$RUNNER_TEMP/green/$pr/submitted"
-            if ! input=$(target/debug/rustyard-registry submitted "$pr" "$base" "$sha" "$to" "$RUNNER_TEMP/green/$pr/others.txt"); then
+          while IFS=$'\t' read -r pr base sha run state <&3; do
+            comment="$RUNNER_TEMP/checked/$pr.md"
+            to="$RUNNER_TEMP/checked/$pr/submitted"
+            if ! input=$(target/debug/rustyard-registry submitted "$pr" "$base" "$sha" "$to" "$RUNNER_TEMP/checked/$pr/others.txt"); then
               echo "::warning::#$pr: its manifests could not be read"
               continue
             fi
             # A comment about other manifests than these says nothing of this release.
             input=$(sed -n 's/^input=//p' <<<"$input")
             grep -qE "^<!-- rustyard-review-input: $input [a-z]+ -->\$" "$comment" || continue
-            if ! outdated=$(target/debug/rustyard-registry outdated registry "$comment" "$to"/*.toml); then
+            if ! compared=$(target/debug/rustyard-registry outdated registry "$comment" "$to"/*.toml); then
               echo "::warning::#$pr: its current release could not be compared"
               continue
             fi
-            [ "$outdated" = outdated=true ] || continue
-            gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$pr/labels/merge" > /dev/null 2>&1 || true
+            grep -qx outdated=true <<<"$compared" || continue
+            now=$(gh pr view "$pr" -R "$GITHUB_REPOSITORY" --json state,isDraft,headRefOid,labels \
+              --jq '[.state, .headRefOid, (.isDraft or any(.labels[]; .name == "hold"))] | @tsv')
+            IFS=$'\t' read -r open head held <<<"$now"
+            [ "$open" = OPEN ] && [ "$head" = "$sha" ] || continue
+            recheck=$(sed -n 's/^recheck=//p' <<<"$compared")
+            if [ "$state" = success ] || { [ -n "$recheck" ] && [ "$held" = false ]; }; then
+              gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$pr/labels/merge" > /dev/null 2>&1 || true
+            fi
+            if [ "$held" = true ]; then
+              [ "$state" != success ] ||
+                status "$sha" "$run" "A newer release is out: it is checked when this is no longer a draft or on hold"
+              continue
+            fi
+            if [ -z "$recheck" ]; then
+              echo "#$pr: its current release already started a check."
+              [ "$state" != success ] || status "$sha" "$run" "A newer release is out: add the recheck label to check it"
+              continue
+            fi
+            if ! remember "$pr" "$recheck"; then
+              echo "::warning::#$pr: its comment could not be changed, so no check was started"
+              [ "$state" != success ] || status "$sha" "$run" "A newer release is out: add the recheck label to check it"
+              continue
+            fi
             status "$sha" "$run" "A newer release is out: checking it"
             if gh run rerun "$run" -R "$GITHUB_REPOSITORY"; then
               echo "Checking the newer release of #$pr."
             else
               status "$sha" "$run" "A newer release is out: add the recheck label to check it"
             fi
-          done 3< "$RUNNER_TEMP/green.txt"
+          done 3< "$RUNNER_TEMP/checked.txt"

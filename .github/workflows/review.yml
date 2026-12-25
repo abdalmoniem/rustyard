@@ -443,6 +443,9 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .id' | tail -n1)
           if [ -n "$id" ]; then
+            # The releases the New app recheck workflow already started a check for.
+            gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > before.md
+            { grep '^<!-- rustyard-review-rechecked:' before.md || true; } | tail -n1 >> comment.md
             gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/comments/$id" -F "body=@comment.md" > /dev/null
           else
             gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@comment.md" > /dev/null
