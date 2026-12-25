@@ -128,8 +128,11 @@ fn built(run: &Run, workflow: &str, branch: &str, commit: &str) -> bool {
 
 // EXTERNAL: GitHub moves a run's `updated_at` when it deletes the run's logs months later; its jobs keep their times.
 fn was_running(job: &Job, at: &str) -> bool {
-    job.conclusion.as_deref() == Some("success")
-        && job.started_at.as_deref().is_some_and(|started| started <= at)
+    job.conclusion.as_deref() == Some("success") && during(job, at)
+}
+
+pub(super) fn during(job: &Job, at: &str) -> bool {
+    job.started_at.as_deref().is_some_and(|started| started <= at)
         && job.completed_at.as_deref().is_some_and(|completed| at <= completed)
 }
 
@@ -203,6 +206,8 @@ mod tests {
                 head_branch: Some("main".into()),
                 head_sha: COMMIT.into(),
                 conclusion: Some("success".into()),
+                created_at: None,
+                updated_at: None,
             }],
             jobs: vec![
                 job("2026-12-24T05:58:32Z", "2026-12-24T06:21:51Z"),
