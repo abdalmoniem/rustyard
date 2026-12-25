@@ -79,6 +79,14 @@ test("it does not wait for the New app check, whose merge job waits for the othe
   }
 });
 
+test("a run the New app check approves turns it green while that check still waits for it", () => {
+  const review = ran("review", null, { id: 9, event: "pull_request_target" });
+  const registry = (conclusion, changes) => ran("registry", conclusion, { id: 1, run_attempt: 1, ...changes });
+  assert.equal(state(APP, [triage, review, registry("action_required")]), "pending");
+  assert.equal(verdict(APP, [triage, review, registry(null, { status: "queued" })]).description, "Running: Registry");
+  assert.equal(state(APP, withEnded([triage, review, registry(null)], registry("success"))), "success");
+});
+
 test("a run that just ended counts even when the list still shows it running", () => {
   const ended = { id: 1, run_attempt: 1, ...ran("registry", "success") };
   const listed = { ...ended, status: "in_progress", conclusion: null };

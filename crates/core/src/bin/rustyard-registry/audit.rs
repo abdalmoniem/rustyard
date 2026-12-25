@@ -109,7 +109,17 @@ pub struct Verdict {
     pub until: Option<String>,
     pub cleared: bool,
     pub scanned: bool,
+    pub clean: bool,
 }
+
+pub struct PullRequest<'a> {
+    pub apps: usize,
+    pub others: &'a [String],
+    pub merge_label: bool,
+    pub merges_clean_apps: bool,
+}
+
+const MOST_CLEAN_APPS: usize = 3;
 
 const DECIDES: [&str; 5] = [
     super::review::VIRUSTOTAL,
@@ -153,7 +163,19 @@ pub fn before_source(mut apps: Vec<AppReview>, parts: &[Part]) -> Vec<AppReview>
     apps
 }
 
-pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &[String]) -> Option<Verdict> {
+fn wholly_clean(apps: &[AppReview], pr: &PullRequest<'_>) -> bool {
+    let plain_pass = |a: &AppReview| a.checks.iter().all(|c| c.outcome == Outcome::Pass);
+    let has = |a: &AppReview, name: &str| a.checks.iter().any(|c| c.name == name);
+    pr.others.is_empty()
+        && (1..=MOST_CLEAN_APPS).contains(&pr.apps)
+        && apps.len() == pr.apps
+        && apps.iter().all(|a| {
+            a.added && a.target.is_some() && plain_pass(a) && has(a, super::review::VIRUSTOTAL) && has(a, SOURCE)
+        })
+}
+
+pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, pr: &PullRequest<'_>) -> Option<Verdict> {
+    let (auto, others) = (pr.merge_label, pr.others);
     if apps.is_empty() {
         return None;
     }
@@ -207,10 +229,14 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .map(|a| format!("`{}`", plain(&a.id)))
         .collect();
     let auto = auto && others.is_empty();
+    let clean = wholly_clean(&apps, pr) && not_scanned.is_empty();
     let merges = if !others.is_empty() {
         by_hand(others)
     } else if auto {
         "It merges once CI passes.".to_string()
+    } else if clean && pr.merges_clean_apps {
+        "It merges on its own once CI passes, unless a label or a requested change leaves it to a maintainer."
+            .to_string()
     } else {
         "A maintainer merges it, or adds the `merge` label to merge it once CI passes.".to_string()
     };
@@ -300,6 +326,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         until,
         cleared,
         scanned: not_scanned.is_empty(),
+        clean,
     })
 }
 
@@ -827,7 +854,17 @@ mod tests {
     use super::*;
 
     fn verdict(apps: Vec<AppReview>, parts: Vec<Part>, auto: bool) -> Option<Verdict> {
-        super::verdict(apps, parts, auto, &[])
+        verdict_beside(apps, parts, auto, &[])
+    }
+
+    fn verdict_beside(apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &[String]) -> Option<Verdict> {
+        let pr = PullRequest {
+            apps: apps.len(),
+            others,
+            merge_label: auto,
+            merges_clean_apps: false,
+        };
+        super::verdict(apps, parts, &pr)
     }
 
     fn app(id: &str, outcomes: &[Outcome]) -> AppReview {
@@ -886,7 +923,7 @@ mod tests {
             parts.retain(|p| p.check.name != SOURCE);
             parts.extend(source.map(|o| part("tool", SOURCE, o)));
             let others = ["registry/apps/listed.toml".to_string()];
-            super::verdict(vec![a], parts, merge_label, &others).unwrap().cleared
+            verdict_beside(vec![a], parts, merge_label, &others).unwrap().cleared
         };
         assert!(cleared(Outcome::Pass, Some(Outcome::Pass), false));
         assert!(cleared(Outcome::Pass, Some(Outcome::Noted), false));
@@ -965,6 +1002,118 @@ mod tests {
         assert!(v.comment.contains("adds the `merge` label to merge it"));
     }
 
+    fn clean_app(id: &str) -> AppReview {
+        let mut a = app(id, &[Outcome::Pass]);
+        a.checks.push(Check::new("VirusTotal", Outcome::Pass, "x"));
+        a.target = Some(Target {
+            owner: "o".into(),
+            repo: "r".into(),
+            tag: Some("v1".into()),
+            commit: Some("c1".into()),
+            downloads: false,
+            linux: None,
+            files: Vec::new(),
+        });
+        a
+    }
+
+    fn clean(apps: Vec<AppReview>, change: impl Fn(&mut Vec<Part>, &mut PullRequest<'_>)) -> bool {
+        let mut parts = apps.iter().flat_map(|a| passed(&a.id)).collect();
+        let mut pr = PullRequest {
+            apps: apps.len(),
+            others: &[],
+            merge_label: false,
+            merges_clean_apps: true,
+        };
+        change(&mut parts, &mut pr);
+        super::verdict(apps, parts, &pr).unwrap().clean
+    }
+
+    #[test]
+    fn only_a_plain_pass_in_every_row_is_wholly_clean() {
+        assert!(clean(vec![clean_app("tool")], |_, _| {}));
+        for outcome in [
+            Outcome::Noted,
+            Outcome::Unproven,
+            Outcome::Wait,
+            Outcome::Human,
+            Outcome::Fail,
+        ] {
+            for name in LATER_CHECKS {
+                let one_row = |parts: &mut Vec<Part>, _: &mut PullRequest<'_>| {
+                    parts
+                        .iter_mut()
+                        .filter(|p| p.app == "b" && p.check.name == name)
+                        .for_each(|p| p.check.outcome = outcome);
+                };
+                assert!(
+                    !clean(vec![clean_app("a"), clean_app("b")], one_row),
+                    "{name} {outcome:?}"
+                );
+            }
+            for row in 0..clean_app("tool").checks.len() {
+                let mut a = clean_app("tool");
+                a.checks[row].outcome = outcome;
+                assert!(!clean(vec![a], |_, _| {}), "{row} {outcome:?}");
+            }
+        }
+        for name in LATER_CHECKS {
+            assert!(
+                !clean(vec![clean_app("tool")], |parts, _| parts
+                    .retain(|p| p.check.name != name)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
+    fn more_than_a_few_new_scanned_apps_are_not_wholly_clean() {
+        let apps = |n: usize| (0..n).map(|i| clean_app(&format!("a{i}"))).collect::<Vec<_>>();
+        assert!(clean(apps(3), |_, _| {}));
+        assert!(!clean(apps(4), |_, _| {}));
+        assert!(!clean(apps(1), |_, pr| pr.apps = 2));
+        let others = ["registry/security.toml".to_string()];
+        let mut pr = PullRequest {
+            apps: 1,
+            others: &others,
+            merge_label: false,
+            merges_clean_apps: true,
+        };
+        assert!(!super::verdict(apps(1), passed("a0"), &pr).unwrap().clean);
+        pr.others = &[];
+        assert!(super::verdict(apps(1), passed("a0"), &pr).unwrap().clean);
+
+        let without = |change: fn(&mut AppReview)| {
+            let mut a = clean_app("tool");
+            change(&mut a);
+            clean(vec![a], |_, _| {})
+        };
+        assert!(!without(|a| a.added = false));
+        assert!(!without(|a| a.target = None));
+        assert!(!without(|a| a.checks.retain(|c| c.name != "VirusTotal")));
+        assert!(!without(|a| a.checks[1].detail = "Not scanned: x".into()));
+    }
+
+    #[test]
+    fn the_comment_says_a_clean_app_merges_on_its_own_only_when_that_is_switched_on() {
+        let comment = |merges_clean_apps, app: AppReview| {
+            let pr = PullRequest {
+                apps: 1,
+                others: &[],
+                merge_label: false,
+                merges_clean_apps,
+            };
+            super::verdict(vec![app], passed("tool"), &pr).unwrap().comment
+        };
+        let alone = "It merges on its own once CI passes";
+        assert!(comment(true, clean_app("tool")).contains(alone));
+        let off = comment(false, clean_app("tool"));
+        assert!(!off.contains(alone) && off.contains("A maintainer merges it, or adds the `merge` label"));
+        let mut noted = clean_app("tool");
+        noted.checks[0].outcome = Outcome::Noted;
+        assert!(!comment(true, noted).contains(alone));
+    }
+
     #[test]
     fn changes_beyond_new_apps_are_named_and_merged_by_hand() {
         let others = ["registry/apps/listed.toml".to_string(), "registry/security.toml".into()];
@@ -972,7 +1121,7 @@ mod tests {
         unclean.retain(|p| p.check.name != SOURCE);
         for parts in [passed("tool"), unclean] {
             let apps = vec![app("tool", &[Outcome::Pass])];
-            let v = super::verdict(apps, parts, true, &others).unwrap();
+            let v = verdict_beside(apps, parts, true, &others).unwrap();
             assert!(
                 v.comment.contains(
                     "It changes more than new apps (`registry/apps/listed.toml`, `registry/security.toml`), \

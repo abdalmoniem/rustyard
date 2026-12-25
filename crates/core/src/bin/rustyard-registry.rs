@@ -3,6 +3,7 @@ use build::{attach, build};
 use claims::{quotes, suggest_claims};
 use fits_main::fits_main;
 use incumbents_added::incumbents_added;
+use objections::objections;
 use published_file::published_file;
 use release_record::{outdated, same_release};
 use resolve::check;
@@ -36,6 +37,8 @@ mod json;
 mod new_projects;
 #[path = "rustyard-registry/new_releases.rs"]
 mod new_releases;
+#[path = "rustyard-registry/objections.rs"]
+mod objections;
 #[path = "rustyard-registry/package_names.rs"]
 mod package_names;
 #[path = "rustyard-registry/published_file.rs"]
@@ -84,15 +87,16 @@ fn main() -> ExitCode {
             Ok(())
         }
         ["before-source", review, parts, out] => before_source(Path::new(review), Path::new(parts), Path::new(out)),
-        ["verdict", review, parts, others, out, rest @ ..]
-            if rest.len() <= 1 && rest.iter().all(|a| *a == "--auto") =>
+        ["verdict", review, parts, others, out, apps, flags @ ..]
+            if flags.iter().all(|f| ["--auto", "--merge-clean"].contains(f)) =>
         {
             verdict(
                 Path::new(review),
                 Path::new(parts),
                 Path::new(others),
                 Path::new(out),
-                !rest.is_empty(),
+                apps,
+                flags,
             )
         }
         ["partials", base, dir, ids @ ..] => partials(Path::new(base), Path::new(dir), ids, &rfc3339(now_secs())[..10]),
@@ -109,9 +113,10 @@ fn main() -> ExitCode {
         ["same-release", dir, comment, files @ ..] => same_release(Path::new(dir), Path::new(comment), files),
         ["outdated", dir, comment, files @ ..] => outdated(Path::new(dir), Path::new(comment), files),
         ["fits-main", pr] => fits_main(pr),
+        ["objections", pr, head] => objections(pr, head),
         ["published-file", name, out] => published_file(name, Path::new(out)).map_err(|e| vec![e]),
         _ => Err(vec![
-            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> [--auto] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | published-file <name> <out>"
+            "usage: rustyard-registry validate <dir> | build <dir> <out.json> [previous.json] [--full] [--releases] [--sample N] [--compat compat.json] | check <dir> [<id>...] | review <dir> <out.json> <manifest.toml>... | sandbox <review.json> <runs-dir> <out.json> | before-source <review.json> <parts-dir> <out.json> | verdict <review.json> <parts-dir> <other-files.txt> <out.md> <apps> [--auto] [--merge-clean] | partials <base-dir> <dir> [<id>...] | suggest <dir> <index.json> [<id>...] [--write | --ignore-claims] | quotes <dir> [<id>...] | attach <dir> <index.json> <out.json> | incumbents-added <base.toml> <head.toml> <app.toml>... | submitted <pull-request> <base-commit> <head-commit> <manifests-dir> <other-files.txt> | same-release <dir> <comment.md> <manifest.toml>... | outdated <dir> <comment.md> <manifest.toml>... | fits-main <pull-request> | objections <pull-request> <head-commit> | published-file <name> <out>"
                 .into(),
         ]),
     };

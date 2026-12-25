@@ -279,6 +279,78 @@ mod tests {
         assert!(read_list(r#"{"message":"Server Error"}"#, 1).is_err());
     }
 
+    fn only_new(files: &[Changed]) -> bool {
+        sort(files).is_ok_and(|found| outputs(&found, "x").contains("only_new=true"))
+    }
+
+    #[test]
+    fn only_manifest_changes_are_approved() {
+        let app = changed("added", "registry/apps/a.toml", None);
+        assert!(only_new(std::slice::from_ref(&app)));
+        assert!(!only_new(&[]));
+        assert!(read_list("", 0).is_err());
+        for (status, file) in [
+            ("added", ".github/workflows/ci.yml"),
+            ("modified", ".github/workflows/registry.yml"),
+            ("removed", ".github/workflows/review.yml"),
+            ("modified", ".github/triage/turn.cjs"),
+            ("added", ".github/actions/x/action.yml"),
+            ("added", "scripts/run.sh"),
+            ("modified", "Cargo.toml"),
+            ("modified", "Cargo.lock"),
+            ("added", ".cargo/config.toml"),
+            ("modified", "rust-toolchain.toml"),
+            ("added", "crates/core/build.rs"),
+            ("modified", "crates/core/src/lib.rs"),
+            ("modified", "registry/apps/b.toml"),
+            ("removed", "registry/apps/b.toml"),
+            ("added", "registry/claims/a.toml"),
+            ("modified", "registry/claims/b.toml"),
+            ("modified", "registry/features.toml"),
+            ("modified", "registry/security.toml"),
+            ("added", "registry/incumbents.toml"),
+            ("removed", "registry/incumbents.toml"),
+            ("added", "README.md"),
+        ] {
+            let other = changed(status, file, None);
+            assert!(!only_new(std::slice::from_ref(&other)), "{status} {file}");
+            assert!(!only_new(&[app.clone(), other]), "{status} {file} beside a new app");
+        }
+        for (from, to) in [
+            ("registry/apps/b.toml", "registry/apps/c.toml"),
+            ("docs/x.toml", "registry/apps/c.toml"),
+            ("registry/apps/b.toml", "docs/x.toml"),
+        ] {
+            assert!(
+                !only_new(&[app.clone(), changed("renamed", to, Some(from))]),
+                "{from} {to}"
+            );
+        }
+        every_job_that_approves_runs_asks_for_only_new_apps();
+    }
+
+    fn every_job_that_approves_runs_asks_for_only_new_apps() {
+        let workflow = include_str!("../../../../../.github/workflows/review.yml");
+        let (_, jobs) = workflow.split_once("\njobs:\n").unwrap();
+        let mut job = String::new();
+        let mut found: Vec<String> = Vec::new();
+        for line in jobs.lines() {
+            if line.starts_with("  ") && !line.starts_with("   ") && line.ends_with(':') {
+                found.push(std::mem::take(&mut job));
+            }
+            job.push_str(line);
+            job.push('\n');
+        }
+        found.push(job);
+        let approving: Vec<&String> = found.iter().filter(|j| j.contains("/approve")).collect();
+        assert!(!approving.is_empty());
+        for job in approving {
+            let conditions: Vec<&str> = job.lines().filter_map(|l| l.strip_prefix("    if: ")).collect();
+            assert_eq!(conditions, ["needs.review.outputs.only_new == 'true'"], "{job}");
+            assert!(!job.contains("actions/checkout"), "{job}");
+        }
+    }
+
     #[test]
     fn a_pull_request_without_an_app_has_none_and_one_with_more_than_apps_says_so() {
         let docs = sorted(&[("modified", "README.md")]).unwrap();

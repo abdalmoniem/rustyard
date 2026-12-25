@@ -135,11 +135,27 @@ pub(super) fn before_source(review: &Path, parts: &Path, out: &Path) -> Result<(
     write_json(out, &audit::before_source(read_json(review)?, &job_parts(parts)?))
 }
 
-pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, auto: bool) -> Result<(), Vec<String>> {
+pub(super) fn verdict(
+    review: &Path,
+    parts: &Path,
+    others: &Path,
+    out: &Path,
+    submitted: &str,
+    flags: &[&str],
+) -> Result<(), Vec<String>> {
+    let submitted = submitted
+        .parse()
+        .map_err(|e| vec![format!("{submitted:?} is not a number of apps: {e}")])?;
     let apps: Vec<audit::AppReview> = read_json(review)?;
     let others = std::fs::read_to_string(others).map_err(|e| vec![format!("{}: {e}", others.display())])?;
     let others: Vec<String> = others.lines().map(str::to_string).collect();
-    let Some(v) = audit::verdict(apps, job_parts(parts)?, auto, &others) else {
+    let pr = audit::PullRequest {
+        apps: submitted,
+        others: &others,
+        merge_label: flags.contains(&"--auto"),
+        merges_clean_apps: flags.contains(&"--merge-clean"),
+    };
+    let Some(v) = audit::verdict(apps, job_parts(parts)?, &pr) else {
         println!("outcome=none");
         return Ok(());
     };
@@ -154,6 +170,7 @@ pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, au
     println!("until={}", v.until.unwrap_or_default());
     println!("cleared={}", v.cleared);
     println!("scanned={}", v.scanned);
+    println!("clean={}", v.clean);
     Ok(())
 }
 

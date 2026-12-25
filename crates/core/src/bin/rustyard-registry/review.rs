@@ -1134,7 +1134,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_skipped_scan_is_not_green() {
-        use super::super::audit::{Part, SOURCE, verdict};
+        use super::super::audit::{Part, PullRequest, SOURCE, verdict};
         for scanned in [not_needed(), virustotal_check(&[], None, NOW)] {
             assert_eq!(scanned.check.outcome, Outcome::Unproven);
             assert!(
@@ -1155,7 +1155,13 @@ pub(super) mod tests {
                 app: "tool".into(),
                 check: Check::new(SOURCE, Outcome::Pass, "Claude read 3 files."),
             };
-            let v = verdict(vec![app], vec![source], false, &[]).unwrap();
+            let pr = PullRequest {
+                apps: 1,
+                others: &[],
+                merge_label: false,
+                merges_clean_apps: false,
+            };
+            let v = verdict(vec![app], vec![source], &pr).unwrap();
             assert!(!v.scanned);
             assert!(v.comment.contains("| VirusTotal | ➖ Not scanned: "), "{}", v.comment);
             assert!(
@@ -1223,7 +1229,7 @@ pub(super) mod tests {
 
     #[test]
     fn a_pull_request_with_more_files_than_one_check_scans_is_to_be_split() {
-        use super::super::audit::verdict;
+        use super::super::audit::{PullRequest, verdict};
         let app = |id: &str, files: usize, outcome: Outcome| {
             let mut check = Check::new(VIRUSTOTAL, outcome, "x");
             check.until = (outcome == Outcome::Wait).then(|| "2026-12-20T00:00:00Z".to_string());
@@ -1264,7 +1270,13 @@ pub(super) mod tests {
         ask_to_split(&mut many);
         assert_eq!(many[0].checks[0].detail, "x");
         assert_eq!(many[1].checks[0].until, None);
-        let v = verdict(many, Vec::new(), true, &[]).unwrap();
+        let pr = PullRequest {
+            apps: many.len(),
+            others: &[],
+            merge_label: true,
+            merges_clean_apps: false,
+        };
+        let v = verdict(many, Vec::new(), &pr).unwrap();
         assert!(!v.cleared && v.until.is_none());
         assert!(v.comment.contains("161 files to scan"), "{}", v.comment);
         assert!(v.comment.contains("Split it into smaller"), "{}", v.comment);
