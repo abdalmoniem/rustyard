@@ -7,11 +7,21 @@ use std::time::Duration;
 
 pub const PACKAGES: &str = "Packages";
 
-pub type Links = Result<Option<Vec<String>>, String>;
+const OWNERS_READ: usize = 5;
+
+#[derive(Debug, Clone, PartialEq)]
+pub enum Listing {
+    Reviewed { links: Vec<String> },
+    Crate { links: Vec<String>, owners: Vec<String> },
+    Tap { name: String, downloads: Vec<String> },
+}
+
+pub type Lookup = Result<Option<Listing>, String>;
 
 pub trait PackageData {
-    fn links(&mut self, manager: Manager, name: &str) -> Links;
+    fn listing(&mut self, manager: Manager, name: &str) -> Lookup;
     fn repo_id(&mut self, owner: &str, repo: &str) -> Option<u64>;
+    fn orgs(&mut self, login: &str) -> Result<Vec<String>, String>;
 }
 
 pub struct Upstream<'a> {
@@ -44,12 +54,11 @@ pub fn check(m: &Manifest, upstream: &Upstream<'_>, data: &mut dyn PackageData) 
     let mut open = Vec::new();
     for (manager, name) in named(m) {
         let shown = format!("{} `{}`", manager.key(), plain(name));
-        match data.links(manager, name) {
-            Ok(Some(links)) if points_to(&links, upstream, data) => right.push(shown),
-            Ok(Some(links)) => open.push(match links.first() {
-                Some(link) => format!("{shown} links to {}, not to the app's repository", plain(link)),
-                None => format!("{shown} has no link to compare"),
-            }),
+        match data.listing(manager, name) {
+            Ok(Some(listing)) => match doubt(&listing, upstream, data) {
+                None => right.push(shown),
+                Some(why) => open.push(format!("{shown} {why}")),
+            },
             Ok(None) => open.push(format!("{shown} was not found")),
             Err(e) => open.push(format!("{shown} could not be looked up ({})", plain(&e))),
         }
@@ -64,6 +73,73 @@ pub fn check(m: &Manifest, upstream: &Upstream<'_>, data: &mut dyn PackageData) 
         .collect::<Vec<_>>()
         .join(" ");
     Some(Check::new(PACKAGES, Outcome::Human, detail))
+}
+
+fn doubt(listing: &Listing, upstream: &Upstream<'_>, data: &mut dyn PackageData) -> Option<String> {
+    match listing {
+        Listing::Reviewed { links } => wrong_link(links, upstream, data),
+        Listing::Crate { links, owners } => {
+            wrong_link(links, upstream, data).or_else(|| wrong_owner(owners, upstream, data))
+        }
+        Listing::Tap { name, downloads } => wrong_tap(name, downloads, upstream, data),
+    }
+}
+
+fn wrong_link(links: &[String], upstream: &Upstream<'_>, data: &mut dyn PackageData) -> Option<String> {
+    let Some(first) = links.first() else {
+        return Some("has no link to compare".into());
+    };
+    (!points_to(links, upstream, data)).then(|| format!("links to {}, not to the app's repository", plain(first)))
+}
+
+fn wrong_owner(owners: &[String], upstream: &Upstream<'_>, data: &mut dyn PackageData) -> Option<String> {
+    if owners.is_empty() {
+        return Some("has no owner to compare".into());
+    }
+    let same = |login: &str| login.eq_ignore_ascii_case(upstream.owner);
+    if owners.iter().any(|o| same(o)) {
+        return None;
+    }
+    let shown: Vec<&String> = owners.iter().take(OWNERS_READ).collect();
+    let mut unread = None;
+    for owner in &shown {
+        match data.orgs(owner) {
+            Ok(orgs) if orgs.iter().any(|o| same(o)) => return None,
+            Ok(_) => {}
+            Err(e) => {
+                unread = Some(format!(
+                    "; the organizations of {} could not be read: {}",
+                    plain(owner),
+                    plain(&e)
+                ))
+            }
+        }
+    }
+    let names: Vec<String> = shown.iter().map(|o| plain(o)).collect();
+    Some(format!(
+        "is published by {}, not known to belong to {}{}",
+        names.join(", "),
+        plain(upstream.owner),
+        unread.unwrap_or_default()
+    ))
+}
+
+fn wrong_tap(name: &str, downloads: &[String], upstream: &Upstream<'_>, data: &mut dyn PackageData) -> Option<String> {
+    let owner = name.split('/').next().unwrap_or_default();
+    if !owner.eq_ignore_ascii_case(upstream.owner) {
+        return Some(format!(
+            "comes from the tap `{}`, which does not belong to {}",
+            plain(name),
+            plain(upstream.owner)
+        ));
+    }
+    if downloads.is_empty() {
+        return Some("names no download to compare".into());
+    }
+    downloads
+        .iter()
+        .find(|d| !in_repository(&bare(d), upstream, data))
+        .map(|d| format!("downloads {}, which is not in the app's repository", plain(d)))
 }
 
 fn bare(url: &str) -> String {
@@ -81,7 +157,8 @@ fn repository(link: &str) -> Option<(String, String)> {
     let owner = parts.next()?;
     let repo = parts.next()?;
     let repo = repo.strip_suffix(".git").unwrap_or(repo);
-    (!owner.is_empty() && !repo.is_empty()).then(|| (owner.to_string(), repo.to_string()))
+    let climbs = parts.any(|p| matches!(p.to_ascii_lowercase().replace("%2e", ".").as_str(), "." | ".."));
+    (!climbs && !owner.is_empty() && !repo.is_empty()).then(|| (owner.to_string(), repo.to_string()))
 }
 
 fn points_to(links: &[String], upstream: &Upstream<'_>, data: &mut dyn PackageData) -> bool {
@@ -90,23 +167,21 @@ fn points_to(links: &[String], upstream: &Upstream<'_>, data: &mut dyn PackageDa
     if links.iter().any(|l| Some(l) == homepage.as_ref()) {
         return true;
     }
-    let mut named: Vec<(String, String)> = links.iter().filter_map(|l| repository(l)).collect();
-    named.sort();
-    named.dedup();
-    let same = |(owner, repo): &(String, String)| {
-        owner.eq_ignore_ascii_case(upstream.owner) && repo.eq_ignore_ascii_case(upstream.repo)
+    links.iter().any(|l| in_repository(l, upstream, data))
+}
+
+fn in_repository(link: &str, upstream: &Upstream<'_>, data: &mut dyn PackageData) -> bool {
+    let Some((owner, repo)) = repository(link) else {
+        return false;
     };
-    named.iter().any(same)
-        || upstream.repo_id.is_some()
-            && named
-                .iter()
-                .any(|(owner, repo)| data.repo_id(owner, repo) == upstream.repo_id)
+    owner.eq_ignore_ascii_case(upstream.owner) && repo.eq_ignore_ascii_case(upstream.repo)
+        || upstream.repo_id.is_some() && data.repo_id(&owner, &repo) == upstream.repo_id
 }
 
 pub struct Online;
 
 impl PackageData for Online {
-    fn links(&mut self, manager: Manager, name: &str) -> Links {
+    fn listing(&mut self, manager: Manager, name: &str) -> Lookup {
         if name.split('/').any(|part| part.is_empty() || part.starts_with('.')) {
             return Ok(None);
         }
@@ -129,7 +204,10 @@ impl PackageData for Online {
                 values(&v["url"])
             }),
             (Manager::Apt, [name]) => {
-                Ok(page(&format!("https://packages.debian.org/sid/{name}"))?.and_then(|p| debian_homepage(&p)))
+                let page = page(&format!("https://packages.debian.org/sid/{name}"))?;
+                Ok(page
+                    .and_then(|p| debian_homepage(&p))
+                    .map(|links| Listing::Reviewed { links }))
             }
             _ => Ok(None),
         }
@@ -138,6 +216,11 @@ impl PackageData for Online {
     // EXTERNAL: GitHub answers for a repository's old name with the renamed repository, whose id stays the same.
     fn repo_id(&mut self, owner: &str, repo: &str) -> Option<u64> {
         github::repo(owner, repo).ok().flatten().map(|r| r.id)
+    }
+
+    fn orgs(&mut self, login: &str) -> Result<Vec<String>, String> {
+        let orgs = github::public_orgs(login).map_err(|e| e.to_string())?;
+        Ok(orgs.into_iter().map(|o| o.login).collect())
     }
 }
 
@@ -149,10 +232,15 @@ fn query(name: &str) -> String {
     name.replace('+', "%2B").replace('@', "%40")
 }
 
-fn json(url: &str, links: impl Fn(&Value) -> Vec<String>) -> Links {
-    let Some(text) = page(url)? else { return Ok(None) };
-    let value: Value = serde_json::from_str(&text).map_err(|e| format!("{url}: {e}"))?;
-    Ok(Some(links(&value)).filter(|l| !l.is_empty()))
+fn read(url: &str) -> Result<Option<Value>, String> {
+    page(url)?
+        .map(|text| serde_json::from_str(&text).map_err(|e| format!("{url}: {e}")))
+        .transpose()
+}
+
+fn json(url: &str, links: impl Fn(&Value) -> Vec<String>) -> Lookup {
+    let links = read(url)?.map(|v| links(&v)).filter(|l| !l.is_empty());
+    Ok(links.map(|links| Listing::Reviewed { links }))
 }
 
 fn values(v: &Value) -> Vec<String> {
@@ -176,40 +264,75 @@ fn brew(v: &Value) -> Vec<String> {
     .collect()
 }
 
-fn crates_io(name: &str) -> Links {
-    // EXTERNAL: crates.io allows one request a second.
-    std::thread::sleep(Duration::from_secs(1));
-    json(&format!("https://crates.io/api/v1/crates/{name}"), |v| {
-        [&v["crate"]["repository"], &v["crate"]["homepage"]]
+fn crates_io(name: &str) -> Lookup {
+    let ask = |path: &str| {
+        // EXTERNAL: crates.io allows one request a second.
+        std::thread::sleep(Duration::from_secs(1));
+        read(&format!("https://crates.io/api/v1/crates/{name}{path}"))
+    };
+    let Some(krate) = ask("")? else { return Ok(None) };
+    let owners = ask("/owners")?.ok_or("crates.io did not name its owners")?;
+    Ok(Some(Listing::Crate {
+        links: [&krate["crate"]["repository"], &krate["crate"]["homepage"]]
             .into_iter()
             .flat_map(values)
-            .collect()
-    })
+            .collect(),
+        owners: crate_owners(&owners),
+    }))
 }
 
-fn from_tap(user: &str, tap: &str, folders: &[&str], name: &str) -> Links {
+// EXTERNAL: crates.io writes a team as `github:<organization>:<team>`, and says whether a person's GitHub account still has the name they signed up with.
+fn crate_owners(v: &Value) -> Vec<String> {
+    let owners = v["users"].as_array().into_iter().flatten();
+    owners
+        .filter_map(|o| {
+            let login = o["login"].as_str()?;
+            match login.strip_prefix("github:") {
+                Some(team) => team.split(':').next(),
+                None => (o["github_username_matches"] == true).then_some(login),
+            }
+        })
+        .map(str::to_string)
+        .collect()
+}
+
+fn from_tap(user: &str, tap: &str, folders: &[&str], name: &str) -> Lookup {
     let tap = tap.strip_prefix("homebrew-").unwrap_or(tap);
     for folder in folders.iter().map(|f| format!("{f}/")).chain([String::new()]) {
         let url = format!("https://raw.githubusercontent.com/{user}/homebrew-{tap}/HEAD/{folder}{name}.rb");
         if let Some(text) = page(&url)? {
-            return Ok(Some(ruby_links(&text)));
+            return Ok(Some(Listing::Tap {
+                name: format!("{user}/{tap}"),
+                downloads: ruby_downloads(&text),
+            }));
         }
     }
     Ok(None)
 }
 
-fn ruby_links(text: &str) -> Vec<String> {
+fn ruby_downloads(text: &str) -> Vec<String> {
     text.lines()
         .map(str::trim)
-        .filter(|l| ["homepage ", "url ", "head "].iter().any(|k| l.starts_with(k)))
-        .filter_map(|l| Some(l.split_once('"')?.1.split_once('"')?.0.to_string()))
+        .filter(|l| {
+            ["url", "head"]
+                .iter()
+                .filter_map(|k| l.strip_prefix(k))
+                .any(|rest| rest.starts_with([' ', '\t', '(', '"', '\'']))
+        })
+        .map(|l| quoted(l).unwrap_or(l).to_string())
         .collect()
 }
 
-fn scoop(name: &str) -> Links {
+fn quoted(line: &str) -> Option<&str> {
+    let start = line.find(['"', '\''])?;
+    let quote = line[start..].chars().next()?;
+    line[start + 1..].split_once(quote).map(|(text, _)| text)
+}
+
+fn scoop(name: &str) -> Lookup {
     for bucket in ["Main", "Extras"] {
         let url = format!("https://raw.githubusercontent.com/ScoopInstaller/{bucket}/HEAD/bucket/{name}.json");
-        let links = json(&url, |v| {
+        let found = json(&url, |v| {
             let builds = v["architecture"].as_object().into_iter().flat_map(|a| a.values());
             [&v["homepage"], &v["url"]]
                 .into_iter()
@@ -217,14 +340,14 @@ fn scoop(name: &str) -> Links {
                 .flat_map(values)
                 .collect()
         })?;
-        if links.is_some() {
-            return Ok(links);
+        if found.is_some() {
+            return Ok(found);
         }
     }
     Ok(None)
 }
 
-fn winget(id: &str) -> Links {
+fn winget(id: &str) -> Lookup {
     let Some(first) = id.chars().next().map(|c| c.to_ascii_lowercase()) else {
         return Ok(None);
     };
@@ -240,7 +363,7 @@ fn winget(id: &str) -> Links {
             format!("https://raw.githubusercontent.com/microsoft/winget-pkgs/HEAD/{folder}/{newest}/{id}.{file}.yaml");
         links.extend(page(&url)?.iter().flat_map(|t| yaml_links(t)));
     }
-    Ok(Some(links))
+    Ok(Some(Listing::Reviewed { links }))
 }
 
 fn yaml_links(text: &str) -> Vec<String> {
@@ -267,10 +390,10 @@ mod tests {
     use super::*;
     use crate::review::reason;
 
-    struct Fake(Vec<(&'static str, Links)>);
+    struct Fake(Vec<(&'static str, Lookup)>);
 
     impl PackageData for Fake {
-        fn links(&mut self, _: Manager, name: &str) -> Links {
+        fn listing(&mut self, _: Manager, name: &str) -> Lookup {
             self.0
                 .iter()
                 .find(|(n, _)| *n == name)
@@ -280,6 +403,14 @@ mod tests {
 
         fn repo_id(&mut self, owner: &str, repo: &str) -> Option<u64> {
             Some(if (owner, repo) == ("old", "name") { 7 } else { 8 })
+        }
+
+        fn orgs(&mut self, login: &str) -> Result<Vec<String>, String> {
+            match login {
+                "member" => Ok(vec!["other".into(), "A".into()]),
+                "unread" => Err("HTTP 502".into()),
+                _ => Ok(Vec::new()),
+            }
         }
     }
 
@@ -298,8 +429,14 @@ mod tests {
         homepage: Some("https://tool.example/"),
     };
 
-    fn found(link: &str) -> Links {
-        Ok(Some(vec![link.to_string()]))
+    fn found(link: &str) -> Lookup {
+        Ok(Some(Listing::Reviewed {
+            links: vec![link.to_string()],
+        }))
+    }
+
+    fn doubt_about(listing: Listing) -> Option<String> {
+        doubt(&listing, &UPSTREAM, &mut Fake(Vec::new()))
     }
 
     #[test]
@@ -328,7 +465,10 @@ mod tests {
             (found("https://github.com/b/tool"), "links to https://github.com/b/tool"),
             (found("https://github.com/a/tool-two"), "links to"),
             (found("https://example.com/github.com/a/tool"), "links to"),
-            (Ok(Some(Vec::new())), "has no link to compare"),
+            (
+                Ok(Some(Listing::Reviewed { links: Vec::new() })),
+                "has no link to compare",
+            ),
             (Ok(None), "was not found"),
             (Err("HTTP 503".to_string()), "could not be looked up (HTTP 503)"),
         ] {
@@ -337,6 +477,68 @@ mod tests {
             assert!(c.detail.contains(&format!("homebrew `other` {why}")), "{}", c.detail);
             assert!(c.detail.contains("cargo `tool`"), "{}", c.detail);
         }
+    }
+
+    #[test]
+    fn a_tap_must_belong_to_the_repository_owner_and_download_from_the_repository() {
+        let tap = |name: &str, formula: &str| {
+            doubt_about(Listing::Tap {
+                name: name.into(),
+                downloads: ruby_downloads(formula),
+            })
+        };
+        let release = "  homepage \"https://github.com/a/tool\"\n  on_macos do\n    url \"https://github.com/a/tool/releases/download/v#{version}/t.tgz\"\n  end\n";
+        assert_eq!(tap("A/tap", release), None);
+        assert_eq!(
+            tap("a/tap", "url 'https://github.com/old/name/archive/v1.tar.gz'"),
+            None
+        );
+        let foreign = tap("stranger/tap", release).unwrap();
+        assert!(
+            foreign.contains("comes from the tap `stranger/tap`, which does not belong to a"),
+            "{foreign}"
+        );
+        for other in [
+            "url \"https://x.example/t.tgz\"",
+            "head \"https://github.com/b/tool.git\", branch: \"main\"",
+            "url(\"https://x.example/t.tgz\")",
+            "url LINK",
+            "url \"https://github.com/a/tool/../../b/tool/t.tgz\"",
+            "url \"https://github.com/a/tool/%2E%2e/%2e%2e/b/tool/t.tgz\"",
+        ] {
+            let why = tap("a/tap", &format!("{release}{other}\n")).unwrap();
+            assert!(why.contains("which is not in the app's repository"), "{other}: {why}");
+        }
+        let homepage_only = tap("a/tap", "homepage \"https://github.com/a/tool\"").unwrap();
+        assert!(homepage_only.contains("names no download"), "{homepage_only}");
+    }
+
+    #[test]
+    fn a_crate_must_be_published_by_the_repository_owner_or_a_member() {
+        let owners = |json: Value| {
+            doubt_about(Listing::Crate {
+                links: vec!["https://github.com/a/tool".into()],
+                owners: crate_owners(&json),
+            })
+        };
+        let user = |login: &str| serde_json::json!({"users": [{"login": login, "github_username_matches": true}]});
+        assert_eq!(owners(user("A")), None);
+        assert_eq!(owners(user("member")), None);
+        assert_eq!(owners(serde_json::json!({"users": [{"login": "github:a:core"}]})), None);
+        let stranger = owners(user("stranger")).unwrap();
+        assert!(
+            stranger.contains("is published by stranger, not known to belong to a"),
+            "{stranger}"
+        );
+        let unread = owners(user("unread")).unwrap();
+        assert!(unread.contains("could not be read: HTTP 502"), "{unread}");
+        let renamed = serde_json::json!({"users": [{"login": "a", "github_username_matches": false}]});
+        assert!(owners(renamed).unwrap().contains("no owner to compare"));
+        let elsewhere = doubt_about(Listing::Crate {
+            links: vec!["https://github.com/b/tool".into()],
+            owners: vec!["a".into()],
+        });
+        assert!(elsewhere.unwrap().contains("links to https://github.com/b/tool"));
     }
 
     #[test]
@@ -349,13 +551,7 @@ mod tests {
     }
 
     #[test]
-    fn links_are_read_from_formulas_winget_manifests_and_debian_pages() {
-        let formula =
-            "class Tool < Formula\n  homepage \"https://github.com/a/tool\"\n  url \"https://x.example/t.tgz\"\n";
-        assert_eq!(
-            ruby_links(formula),
-            ["https://github.com/a/tool", "https://x.example/t.tgz"]
-        );
+    fn links_are_read_from_winget_manifests_and_debian_pages() {
         let yaml = "Installers:\n- Architecture: x64\n  InstallerUrl: https://github.com/a/tool/x.zip\nDescription: see https://y\n";
         assert_eq!(yaml_links(yaml), ["https://github.com/a/tool/x.zip"]);
         let page = "<li><a href=\"/x\">x</a></li><h3>External Resources:</h3><li><a href=\"https://github.com/a/tool\">Homepage</a> [github.com]</li>";
