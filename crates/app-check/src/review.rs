@@ -1,4 +1,4 @@
-use crate::collect::{Collected, Priority};
+use crate::collect::{Collected, Missed, Priority};
 use crate::{Check, Outcome, SOURCE, plain};
 use anthropic::types::messages::{
     EffortLevel, JsonOutputFormat, MessageCountTokensParams, MessageCreateParams, MessageParam, OutputConfig,
@@ -180,7 +180,7 @@ fn prompt(repo: &str, c: &Collected, part: usize, boundary: &str) -> String {
     }
     if c.left_out > 0 {
         p.push_str(&format!(
-            " {} Rust files were left out to fit: tests, and files with none of the words that mark risky code.",
+            " {} files were left out to fit: files with none of the words that mark risky code.",
             c.left_out
         ));
     }
@@ -205,34 +205,47 @@ fn prompt(repo: &str, c: &Collected, part: usize, boundary: &str) -> String {
 fn judge(r: &Review, c: &Collected) -> Check {
     let mut read = format!("Claude read {} files.", c.files().count());
     if c.left_out > 0 {
-        read.push_str(&format!(" {} tests or ordinary Rust files did not fit.", c.left_out));
+        read.push_str(&format!(" {} ordinary files did not fit.", c.left_out));
     }
     let findings = listed(&r.findings, 6);
     let verdict = match r.verdict {
         Verdict::Clean if !r.findings.is_empty() => Verdict::Suspicious,
         v => v,
     };
+    let (important, ordinary): (Vec<&Missed>, Vec<&Missed>) = c.missed.iter().partition(|m| m.important.is_some());
+    let not_read = match important.as_slice() {
+        [] => String::new(),
+        files => format!(". It could not read {}.", unread(files, 4)),
+    };
     match verdict {
         Verdict::Malicious => Check::new(
             SOURCE,
             Outcome::Fail,
-            format!("{read} {} {findings}", plain(&r.summary)),
+            format!("{read} {} {findings}{not_read}", plain(&r.summary)),
         ),
         Verdict::Suspicious => Check::new(
             SOURCE,
             Outcome::Human,
-            format!("{read} {} {findings}", plain(&r.summary)),
+            format!("{read} {} {findings}{not_read}", plain(&r.summary)),
         ),
         Verdict::Clean => {
             let mut worth_knowing = Vec::new();
             if !r.notes.is_empty() {
                 worth_knowing.push(format!("Worth knowing: {}.", listed(&r.notes, 4)));
             }
-            if !c.missed.is_empty() {
-                let missed: Vec<String> = c.missed.iter().take(4).map(|m| plain(m)).collect();
-                worth_knowing.push(format!("It could not read {}: {}.", c.missed.len(), missed.join(", ")));
+            if !ordinary.is_empty() {
+                worth_knowing.push(format!("It could not read {}.", unread(&ordinary, 4)));
             }
-            let outcome = if worth_knowing.is_empty() {
+            let outcome = if !important.is_empty() {
+                worth_knowing.insert(
+                    0,
+                    format!(
+                        "A maintainer looks at what it could not read: {}.",
+                        unread(&important, 12)
+                    ),
+                );
+                Outcome::Human
+            } else if worth_knowing.is_empty() {
                 Outcome::Pass
             } else {
                 Outcome::Noted
@@ -242,9 +255,29 @@ fn judge(r: &Review, c: &Collected) -> Check {
                 .chain(worth_knowing)
                 .collect::<Vec<_>>()
                 .join(" ");
-            Check::new(SOURCE, outcome, detail)
+            Check {
+                acceptable: outcome == Outcome::Human,
+                ..Check::new(SOURCE, outcome, detail)
+            }
         }
     }
+}
+
+fn unread(missed: &[&Missed], shown: usize) -> String {
+    let named: Vec<String> = missed
+        .iter()
+        .take(shown)
+        .map(|m| {
+            let what = m.important.as_deref().map(|i| format!("{i}, ")).unwrap_or_default();
+            format!("'{}' ({what}{})", plain(&m.path), plain(&m.why))
+        })
+        .collect();
+    let more = match missed.len().saturating_sub(shown) {
+        0 => String::new(),
+        n => format!(" and {n} more"),
+    };
+    let files = if missed.len() == 1 { "file" } else { "files" };
+    format!("{} {files}: {}{more}", missed.len(), named.join(", "))
 }
 
 fn listed(findings: &[Finding], max: usize) -> String {
@@ -268,14 +301,22 @@ mod tests {
     use super::*;
     use crate::collect::File;
 
-    fn collected(missed: &[&str]) -> Collected {
+    fn missed(path: &str, important: Option<&str>) -> Missed {
+        Missed {
+            path: path.into(),
+            why: "over the budget".into(),
+            important: important.map(str::to_string),
+        }
+    }
+
+    fn collected(missed: &[Missed]) -> Collected {
         Collected {
             prompts: vec![vec![File {
                 path: "src/main.rs".into(),
                 text: "fn main() {}".into(),
                 priority: Priority::Other,
             }]],
-            missed: missed.iter().map(|m| m.to_string()).collect(),
+            missed: missed.to_vec(),
             left_out: 0,
         }
     }
@@ -345,7 +386,7 @@ mod tests {
         assert!(
             check
                 .detail
-                .starts_with("Claude read 1 files. 3 tests or ordinary Rust files did not fit."),
+                .starts_with("Claude read 1 files. 3 ordinary files did not fit."),
             "{}",
             check.detail
         );
@@ -382,12 +423,48 @@ mod tests {
     fn files_it_could_not_read_are_noted() {
         let mut r = review(Verdict::Clean);
         r.findings.clear();
-        let c = judge(&r, &collected(&["build.rs (too large)"]));
+        let c = judge(&r, &collected(&[missed("src/table.rs", None)]));
         assert_eq!(c.outcome, Outcome::Noted);
         assert!(
-            c.detail.ends_with("It could not read 1: build.rs (too large)."),
+            c.detail
+                .ends_with("It could not read 1 file: 'src/table.rs' (over the budget)."),
             "{}",
             c.detail
+        );
+    }
+
+    #[test]
+    fn an_unread_important_file_needs_a_maintainer() {
+        let mut r = review(Verdict::Clean);
+        r.findings.clear();
+        r.notes.push(note("runs programs the person picks"));
+        let files = [
+            missed("src/table.rs", None),
+            missed("build.rs", Some("build file or script")),
+        ];
+        let c = judge(&r, &collected(&files));
+        assert_eq!((c.outcome, c.acceptable), (Outcome::Human, true));
+        assert_eq!(
+            c.detail,
+            "Claude read 1 files. A file finder. A maintainer looks at what it could not read: 1 file: \
+             'build.rs' (build file or script, over the budget). Worth knowing: 'src/load.rs:3': runs programs the \
+             person picks. It could not read 1 file: 'src/table.rs' (over the budget)."
+        );
+
+        let many: Vec<Missed> = (0..14).map(|i| missed(&format!("{i}.sh"), Some("script"))).collect();
+        let c = judge(&r, &collected(&many));
+        assert!(
+            c.detail.contains("14 files: ") && c.detail.contains(" and 2 more"),
+            "{}",
+            c.detail
+        );
+
+        let suspicious = judge(&review(Verdict::Suspicious), &collected(&files));
+        assert_eq!((suspicious.outcome, suspicious.acceptable), (Outcome::Human, false));
+        assert!(
+            suspicious.detail.contains("'build.rs' (build file or script"),
+            "{}",
+            suspicious.detail
         );
     }
 

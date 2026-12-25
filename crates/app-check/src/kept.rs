@@ -3,11 +3,19 @@ use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
+const REVIEW_RULES: u32 = 2;
+
 #[derive(Serialize, Deserialize)]
 struct Kept {
+    #[serde(default)]
+    rules: u32,
     outcome: Outcome,
     detail: String,
+    #[serde(default)]
+    acceptable: bool,
 }
+
+pub const SHA256_COMMIT: usize = 64;
 
 pub fn commit(src: &Path) -> Option<String> {
     let out = Command::new("git")
@@ -17,7 +25,8 @@ pub fn commit(src: &Path) -> Option<String> {
         .output()
         .ok()?;
     let sha = String::from_utf8(out.stdout).ok()?.trim().to_string();
-    (out.status.success() && sha.len() == 40 && sha.bytes().all(|b| b.is_ascii_hexdigit())).then_some(sha)
+    (out.status.success() && matches!(sha.len(), 40 | SHA256_COMMIT) && sha.bytes().all(|b| b.is_ascii_hexdigit()))
+        .then_some(sha)
 }
 
 fn file(dir: &Path, repo: &str, commit: &str) -> PathBuf {
@@ -36,12 +45,17 @@ fn file(dir: &Path, repo: &str, commit: &str) -> PathBuf {
 
 pub fn read(dir: &Path, repo: &str, commit: &str) -> Option<Check> {
     let text = std::fs::read_to_string(file(dir, repo, commit)).ok()?;
-    let kept: Kept = serde_json::from_str(&text).ok()?;
-    Some(Check::new(
-        SOURCE,
-        kept.outcome,
-        format!("From the last review of this release: {}", kept.detail),
-    ))
+    let kept: Kept = serde_json::from_str(&text)
+        .ok()
+        .filter(|k: &Kept| k.rules == REVIEW_RULES)?;
+    Some(Check {
+        acceptable: kept.acceptable,
+        ..Check::new(
+            SOURCE,
+            kept.outcome,
+            format!("From the last review of this release: {}", kept.detail),
+        )
+    })
 }
 
 pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
@@ -49,6 +63,8 @@ pub fn write(dir: &Path, repo: &str, commit: &str, check: &Check) {
         return;
     }
     let kept = Kept {
+        rules: REVIEW_RULES,
+        acceptable: check.acceptable,
         outcome: check.outcome,
         detail: check.detail.clone(),
     };
@@ -91,6 +107,21 @@ mod tests {
         );
         assert!(read(&d, "owner/app", &SHA.replace('0', "f")).is_none());
         assert!(read(&d, "owner/other", SHA).is_none());
+    }
+
+    #[test]
+    fn a_review_under_earlier_rules_is_not_reused() {
+        let d = dir("rules");
+        write(
+            &d,
+            "owner/app",
+            SHA,
+            &Check::new(SOURCE, Outcome::Noted, "Claude read 12 files."),
+        );
+        let path = file(&d, "owner/app", SHA);
+        let old = std::fs::read_to_string(&path).unwrap().replace("\"rules\":2,", "");
+        std::fs::write(&path, old).unwrap();
+        assert!(read(&d, "owner/app", SHA).is_none());
     }
 
     #[test]

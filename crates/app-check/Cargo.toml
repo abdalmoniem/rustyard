@@ -12,6 +12,7 @@ anthropic = { version = "0.3.0", features = ["schemars"] }
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 regex = { version = "1", default-features = false, features = ["std", "perf"] }
 reqwest = { version = "0.13", default-features = false, features = ["rustls"] }
+rustyard-core.workspace = true
 schemars = "1.2.3"
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = "1.0.157"

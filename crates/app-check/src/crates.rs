@@ -1,6 +1,7 @@
 use crate::download::{self, Folder, Purpose};
-use crate::{App, File, read_json, valid_id};
+use crate::{App, File, read_json};
 use regex::bytes::Regex;
+use rustyard_core::manifest::is_valid_id;
 use std::collections::BTreeSet;
 use std::io::{BufRead, BufReader, Write};
 use std::path::Path;
@@ -10,7 +11,7 @@ const CRATE_PATH: &str = r"(?-u)(?:/cargo/registry/[0-9a-f]+)?[/\\][A-Za-z0-9_][
 pub fn list_all(review: &str, out: &Path) -> Result<(), String> {
     let crate_path = Regex::new(CRATE_PATH).map_err(|e| e.to_string())?;
     let work = Folder::new("crates")?;
-    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| valid_id(&a.id)) {
+    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| is_valid_id(&a.id)) {
         let reports = out.join(&app.id);
         std::fs::create_dir_all(&reports).map_err(|e| format!("{}: {e}", reports.display()))?;
         for (i, file) in app.target.iter().flat_map(|t| &t.files).enumerate() {

@@ -1,5 +1,6 @@
 use crate::download::{self, Failed, Folder, Purpose};
-use crate::{App, File, read_json, valid_id};
+use crate::{App, File, read_json};
+use rustyard_core::manifest::is_valid_id;
 use std::fs;
 use std::io::Read;
 use std::path::{Path, PathBuf};
@@ -34,7 +35,7 @@ pub fn run_all(review: &str, runs: &Path, bait: &Path) -> Result<(), String> {
         owner: owner()?,
         bait,
     };
-    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| valid_id(&a.id)) {
+    for app in read_json::<Vec<App>>(review)?.iter().filter(|a| is_valid_id(&a.id)) {
         let Some(file) = app.target.as_ref().and_then(|t| t.linux.as_ref()) else {
             continue;
         };

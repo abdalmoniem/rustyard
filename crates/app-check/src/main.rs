@@ -34,6 +34,7 @@ struct Target {
     owner: String,
     repo: String,
     tag: Option<String>,
+    commit: Option<String>,
     linux: Option<File>,
     #[serde(default)]
     files: Vec<File>,
@@ -44,11 +45,6 @@ pub struct File {
     name: String,
     url: String,
     sha256: Option<String>,
-}
-
-fn valid_id(id: &str) -> bool {
-    let plain = |b: u8| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-';
-    !id.is_empty() && !id.starts_with('-') && id.bytes().all(plain)
 }
 
 #[derive(Serialize)]
@@ -62,6 +58,8 @@ pub struct Check {
     name: &'static str,
     outcome: Outcome,
     detail: String,
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    acceptable: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
@@ -145,7 +143,7 @@ fn add(parts: &mut Vec<Part>, app: &str, checks: Vec<Check>) {
 fn no_source(target: &Target) -> &'static str {
     match target.tag {
         None => "No release tag to read the source at.",
-        Some(_) => "The source at the release tag could not be fetched.",
+        Some(_) => "The source could not be read at the commit the release tag named when the check began.",
     }
 }
 
@@ -208,6 +206,11 @@ async fn review_all(review: &str, files: &str, out: &str) -> Result<(), String> 
         let Some(target) = app.target else { continue };
         let check = match found.iter().find(|m| m.app == app.id) {
             None => Check::new(SOURCE, Outcome::Human, no_source(&target)),
+            Some(m) if m.commit.is_none() || m.commit != target.commit => Check::new(
+                SOURCE,
+                Outcome::Human,
+                "Not run: the source fetched is not the commit under review.",
+            ),
             Some(m) => {
                 let repo = format!("{}/{}", target.owner, target.repo);
                 let release = reviews.as_deref().zip(m.commit.as_deref());
@@ -263,6 +266,7 @@ impl Check {
             name,
             outcome,
             detail: detail.into(),
+            acceptable: false,
         }
     }
 }
@@ -288,6 +292,7 @@ pub fn plain(s: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use rustyard_core::manifest::is_valid_id;
 
     fn prior(outcomes: &[&str]) -> Vec<Prior> {
         outcomes.iter().map(|o| Prior { outcome: o.to_string() }).collect()
@@ -299,9 +304,11 @@ mod tests {
 
     #[test]
     fn an_id_cannot_leave_its_folder() {
-        assert!(valid_id("ripgrep-2"));
-        for id in ["", "-x", "..", "a/b", "A"] {
-            assert!(!valid_id(id), "{id}");
+        for id in ["ripgrep-2", "amdgpu_top", "a.b"] {
+            assert!(is_valid_id(id), "{id}");
+        }
+        for id in ["", "-x", "..", ".x", "a/b", "A"] {
+            assert!(!is_valid_id(id), "{id}");
         }
     }
 
