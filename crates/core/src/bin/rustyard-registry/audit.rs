@@ -32,6 +32,8 @@ pub struct Check {
     pub detail: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub until: Option<String>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub acceptable: bool,
 }
 
 impl Check {
@@ -41,6 +43,7 @@ impl Check {
             outcome,
             detail: detail.into(),
             until: None,
+            acceptable: false,
         }
     }
 }
@@ -59,6 +62,8 @@ pub struct Target {
     pub repo: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub commit: Option<String>,
     pub downloads: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub linux: Option<FileRef>,
@@ -103,9 +108,16 @@ pub struct Verdict {
     pub outcome: Outcome,
     pub until: Option<String>,
     pub cleared: bool,
+    pub scanned: bool,
 }
 
-const DECIDES: [&str; 3] = [super::review::VIRUSTOTAL, SOURCE, super::review::MANIFEST];
+const DECIDES: [&str; 5] = [
+    super::review::VIRUSTOTAL,
+    SOURCE,
+    super::review::MANIFEST,
+    super::package_names::PACKAGES,
+    super::source_commit::SOURCE_COMMIT,
+];
 
 const ORIGIN: [&str; 3] = [super::review::PROVENANCE, super::review::PUBLISHER, BUILD];
 
@@ -164,7 +176,7 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
     }
     let worst = |a: &AppReview| a.checks.iter().map(|c| c.outcome).max().unwrap_or(Outcome::Pass);
     let outcome = apps.iter().map(worst).max().unwrap_or(Outcome::Pass);
-    let until = (outcome == Outcome::Wait)
+    let until = (outcome <= Outcome::Human)
         .then(|| {
             apps.iter()
                 .flat_map(|a| &a.checks)
@@ -177,13 +189,23 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .iter()
         .flat_map(|a| &a.checks)
         .filter(|c| c.name == SOURCE)
-        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted));
+        .all(|c| matches!(c.outcome, Outcome::Pass | Outcome::Noted) || auto && c.acceptable);
     let cleared = source_clean
         && apps.iter().flat_map(|a| &a.checks).all(|c| match c.outcome {
             Outcome::Pass | Outcome::Noted | Outcome::Unproven => true,
             Outcome::Human => auto,
             Outcome::Wait | Outcome::Fail => false,
         });
+    let not_scanned: Vec<String> = apps
+        .iter()
+        .filter(|a| {
+            a.checks
+                .iter()
+                .filter(|c| c.name == super::review::VIRUSTOTAL)
+                .any(|c| c.outcome == Outcome::Unproven || c.detail.starts_with("Not scanned"))
+        })
+        .map(|a| format!("`{}`", plain(&a.id)))
+        .collect();
     let auto = auto && others.is_empty();
     let merges = if !others.is_empty() {
         by_hand(others)
@@ -194,11 +216,17 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
     };
     let head = match outcome {
         Outcome::Pass => format!("✅ Every check passed. {merges}"),
-        Outcome::Noted | Outcome::Unproven => format!(
+        Outcome::Noted | Outcome::Unproven if not_scanned.is_empty() => format!(
             "✅ Every check that decides passed. {merges} \
              ⚠️ marks what is worth knowing, and ➖ what could not be confirmed: neither stops the listing."
         ),
-        Outcome::Human if auto && source_clean => format!(
+        Outcome::Noted | Outcome::Unproven => format!(
+            "✅ Every check that ran and decides passed. VirusTotal was not asked about {}. {merges} \
+             ⚠️ marks what is worth knowing, and ➖ what was not checked or could not be confirmed: neither stops the \
+             listing.",
+            not_scanned.join(", ")
+        ),
+        Outcome::Human if auto && cleared => format!(
             "👀 A maintainer added the `merge` label, which accepts these, so it merges once CI passes:\n\n{}",
             reasons(&apps, outcome)
         ),
@@ -214,6 +242,12 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
             "❌ Not ready to merge:\n\n{}\nA maintainer will look at it with you.",
             reasons(&apps, outcome)
         ),
+    };
+    let head = match &until {
+        Some(t) if outcome == Outcome::Human => {
+            format!("{head}\nVirusTotal is not done, so this check runs again after {t}.")
+        }
+        _ => head,
     };
     let mut body = String::new();
     for app in &apps {
@@ -251,18 +285,21 @@ pub fn verdict(mut apps: Vec<AppReview>, parts: Vec<Part>, auto: bool, others: &
         .map(|t| format!("{RECHECK}{t} -->\n"))
         .unwrap_or_default();
     let comment = format!(
-        "{MARKER}\n{recheck}## New app check\n\n{head}\n\n{body}{badges}---\n\
+        "{MARKER}\n{recheck}{}## New app check\n\n{head}\n\n{body}{badges}---\n\
          To run the check again, for example after a new release, a maintainer adds the `recheck` label. \
          A push that changes no manifest does not run it again.\n\n\
          Each new app is checked before it is listed: how its files were built, what its source does, \
-         what it does when it runs, who publishes it and, for a new project, VirusTotal's verdict. \
-         [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n"
+         what it does when it runs, which packages it names and who publishes it. VirusTotal scans the files of new \
+         projects, and files without proof of coming from the project's own CI. \
+         [Contributing guide](https://github.com/rustyardorg/rustyard/blob/main/CONTRIBUTING.md#how-a-new-app-is-checked)\n",
+        super::release_record::marker(&apps)
     );
     Some(Verdict {
         comment,
         outcome,
         until,
         cleared,
+        scanned: not_scanned.is_empty(),
     })
 }
 
@@ -874,6 +911,50 @@ mod tests {
     }
 
     #[test]
+    fn unread_files_are_a_maintainers_to_accept_and_suspicious_source_is_not() {
+        let review = |acceptable, merge_label| {
+            let mut parts = passed("tool");
+            parts.retain(|p| p.check.name != SOURCE);
+            let mut source = part("tool", SOURCE, Outcome::Human);
+            source.check.acceptable = acceptable;
+            parts.push(source);
+            verdict(vec![app("tool", &[Outcome::Pass])], parts, merge_label).unwrap()
+        };
+        assert!(review(true, true).cleared);
+        assert!(!review(true, false).cleared);
+        assert!(!review(false, true).cleared);
+        assert_eq!(review(true, true).outcome, Outcome::Human);
+    }
+
+    #[test]
+    fn packages_and_the_source_commit_need_a_maintainer() {
+        for name in ["Packages", "Source commit"] {
+            let mut a = app("tool", &[Outcome::Pass]);
+            a.checks.push(Check::new(name, Outcome::Human, "x"));
+            let v = verdict(vec![a.clone()], passed("tool"), false).unwrap();
+            assert_eq!((v.outcome, v.cleared), (Outcome::Human, false), "{name}");
+            assert!(verdict(vec![a], passed("tool"), true).unwrap().cleared, "{name}");
+        }
+    }
+
+    #[test]
+    fn a_wait_beside_a_maintainers_decision_still_runs_again() {
+        let mut waits = Check::new("VirusTotal", Outcome::Wait, "x");
+        waits.until = Some("2026-12-20T00:00:00Z".into());
+        let mut a = app("tool", &[Outcome::Pass]);
+        a.checks.push(waits);
+        a.checks.push(Check::new("Packages", Outcome::Human, "x"));
+        let v = verdict(vec![a], passed("tool"), true).unwrap();
+        assert_eq!((v.outcome, v.cleared), (Outcome::Human, false));
+        assert!(
+            v.comment.contains(&format!("{RECHECK}2026-12-20T00:00:00Z -->")),
+            "{}",
+            v.comment
+        );
+        assert!(!v.comment.contains("merges once CI passes"), "{}", v.comment);
+    }
+
+    #[test]
     fn every_check_passing_merges_itself_only_when_allowed() {
         assert!(verdict(Vec::new(), Vec::new(), true).is_none());
         let v = verdict(vec![app("tool", &[Outcome::Pass])], passed("tool"), true).unwrap();
@@ -911,6 +992,7 @@ mod tests {
             owner: "o".into(),
             repo: "r".into(),
             tag: None,
+            commit: None,
             downloads: false,
             linux: None,
             files: Vec::new(),
@@ -976,6 +1058,7 @@ mod tests {
             owner: "o".into(),
             repo: "r".into(),
             tag: None,
+            commit: None,
             downloads: true,
             linux: None,
             files: vec![FileRef {

@@ -1,5 +1,5 @@
 use super::json::{read_json, write_json};
-use super::{audit, flagged, review};
+use super::{audit, flagged, package_names, review};
 use rustyard_core::policy::{Policy, now_secs};
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -20,7 +20,8 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
         policy: &policy,
         flagged: &flagged,
     };
-    let mut vt = review::VirusTotal::from_env();
+    let mut vt = review::VirusTotal::for_a_review();
+    let mut gh = review::GitHub::default();
     let now = now_secs();
     let apps: Vec<audit::AppReview> = files
         .iter()
@@ -29,8 +30,11 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
                 dir,
                 Path::new(f),
                 lists,
-                vt.as_mut().map(|v| v as &mut dyn review::Scanner),
-                &mut review::GitHub,
+                review::Services {
+                    vt: vt.as_mut().map(|v| v as &mut dyn review::Scanner),
+                    gh: &mut gh,
+                    packages: &mut package_names::Online,
+                },
                 now,
                 pr,
             )
@@ -148,6 +152,7 @@ pub(super) fn verdict(review: &Path, parts: &Path, others: &Path, out: &Path, au
     println!("outcome={outcome}");
     println!("until={}", v.until.unwrap_or_default());
     println!("cleared={}", v.cleared);
+    println!("scanned={}", v.scanned);
     Ok(())
 }
 
