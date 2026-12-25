@@ -1,0 +1,13 @@
+name = "pidcatrs"
+repository = "https://github.com/abdalmoniem/pidcatrs"
+category = "terminal"
+binaries = ["pidcatrs"]
+keywords = ["android", "adb", "logcat", "tui"]
+
+[packages]
+cargo = "pidcatrs"
+
+[install.windows]
+type = "binary"
+asset_pattern = "pidcatrs_v*.exe"
+arches = ["x86_64"]
