@@ -1,0 +1,92 @@
+name: Ops alert
+
+# Opens an issue labelled `ops-alert` when a workflow fails on main: one issue
+# per workflow, updated in place (.github/triage/ops.cjs). The schedule closes
+# it once that workflow passes again, so a run that passed needs no runner here.
+# A cancelled or skipped run says nothing, so the run before it counts.
+on:
+  workflow_run:
+    workflows:
+      - CI
+      - CodeQL
+      - Compat
+      - Dependencies
+      - Install test
+      - Link Worker
+      - Nix
+      - Registry
+      - Semantic Release
+      - Site
+      - Site search
+      - Votes Worker
+      - Worker
+    types: [completed]
+    branches: [main]
+  # A run that GITHUB_TOKEN started, such as the Registry run after a release,
+  # does not start this workflow. So the schedule reads the newest runs itself.
+  # It also looks at what no failed run shows: a release that is still a draft
+  # and a registry index that is no longer published. GitHub skips many
+  # scheduled runs, so expect a few of these a day, not 24.
+  schedule:
+    - cron: "13 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  ended:
+    name: Look at the workflow that failed
+    if: >-
+      github.event_name == 'workflow_run' &&
+      github.event.workflow_run.event != 'pull_request' &&
+      github.event.workflow_run.event != 'pull_request_target' &&
+      contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    # One at a time for each workflow, so that two jobs cannot open the same
+    # issue. A run this condition skips does not take a waiting job's place.
+    concurrency:
+      group: ops-alert-${{ github.event.workflow_run.workflow_id }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            .github/triage
+            .github/workflows
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/triage/ops.cjs`);
+            await run({ github, context, core });
+
+  all:
+    name: Look at everything
+    if: github.event_name != 'workflow_run'
+    concurrency:
+      group: ops-alert-all
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      # GitHub lists draft releases only for a token that can write them.
+      contents: write
+      actions: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            .github/triage
+            .github/workflows
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/triage/ops.cjs`);
+            await run({ github, context, core });

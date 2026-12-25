@@ -1,27 +1,44 @@
 version: 2
+# A new version waits a week, so that a bad or hacked one is found by others
+# first. Security updates do not wait. Small Cargo updates merge on their own
+# (workflows/dependabot-merge.yml).
 updates:
   - package-ecosystem: github-actions
     directory: /
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels: [dependencies]
     commit-message:
       prefix: ci
     groups:
       actions:
-        patterns: ["*"]
+        update-types: [minor, patch]
 
   - package-ecosystem: cargo
     directories: [/, /worker, /link-worker, /votes-worker]
     schedule:
       interval: weekly
+    cooldown:
+      default-days: 7
     labels: [dependencies]
     commit-message:
       prefix: chore(deps)
     open-pull-requests-limit: 5
     groups:
-      cargo-patch:
-        update-types: [patch]
+      cargo:
+        update-types: [minor, patch]
     ignore:
       - dependency-name: wgpu
         update-types: [version-update:semver-major]
+
+  - package-ecosystem: rust-toolchain
+    directory: /
+    schedule:
+      interval: weekly
+    cooldown:
+      default-days: 7
+    labels: [dependencies]
+    commit-message:
+      prefix: chore(deps)

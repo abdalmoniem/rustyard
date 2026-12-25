@@ -14,6 +14,8 @@ on:
       - "crates/core/src/failed_search.rs"
       - "rust-toolchain.toml"
       - ".github/workflows/votes-worker.yml"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read

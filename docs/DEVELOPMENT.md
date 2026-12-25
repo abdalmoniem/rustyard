@@ -96,7 +96,7 @@ The Release workflow takes these from the `MACOS_CERTIFICATE_P12` (base64), `MAC
 
 Once a day the Semantic Release workflow runs semantic-release on the titles of the pull requests merged since the last release ([CONTRIBUTING.md](../CONTRIBUTING.md#pull-request-titles)). To release an urgent fix at once, start the workflow by hand: Actions, Semantic Release, Run workflow. It releases nothing while the newest CI run that finished on `main` is red, and its summary then links that run; the `ignore_ci` option releases anyway. That run can be older than the commit being released: the workflow does not wait for a newer CI run, but its summary links one that has no result. When something is merged while it runs, it starts again from the new `main`.
 
-It commits the new version to `Cargo.toml`, `Cargo.lock` and `server.json`, tags it, builds, signs and publishes the binaries, attaches the `.deb` and `.rpm`, updates the Homebrew cask, publishes `rustyard-bin` to the AUR, submits the version to WinGet and publishes `server.json` to the official MCP Registry.
+It commits the new version to `Cargo.toml`, `server.json`, `Cargo.lock` and the lock files of `worker` and `votes-worker`, tags it, builds, signs and publishes the binaries, attaches the `.deb` and `.rpm`, updates the Homebrew cask, publishes `rustyard-bin` to the AUR, submits the version to WinGet and publishes `server.json` to the official MCP Registry.
 
 ### The embedded index
 

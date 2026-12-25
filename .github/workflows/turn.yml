@@ -1,11 +1,18 @@
 name: Whose turn
 
-# Keeps one label on every open pull request that says who it waits on
+# Keeps one label on every open pull request that says who it waits on, and
+# the "Maintainer summary" issue, which lists what needs a maintainer
 # (CONTRIBUTING.md#maintainers). It runs main's code only, and reads pull
 # requests through the API, so the write token is safe for ones from forks.
+#
+# Checks passed ends after each workflow of a pull request, so this one listens
+# to that and not to the workflows themselves. After a push to main it runs
+# once, after Registry, because a merge can give another pull request a conflict.
+# Triage starts on every comment and mostly ends as skipped, but a comment can
+# change whose turn it is, so those runs count too.
 on:
   workflow_run:
-    workflows: [Triage, CI, New app check, Registry]
+    workflows: [Triage, New app check, Registry, Checks passed]
     types: [completed]
   schedule:
     - cron: "41 * * * *"
@@ -13,12 +20,19 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: turn
-
 jobs:
   label:
     name: Label
+    if: >-
+      github.event_name != 'workflow_run' ||
+      github.event.workflow_run.event == 'issue_comment' ||
+      (github.event.workflow_run.conclusion != 'skipped' &&
+        (github.event.workflow.name == 'New app check' || github.event.workflow.name == 'Checks passed' ||
+          !startsWith(github.event.workflow_run.event, 'pull_request')))
+    # Of this job and not of the workflow, where a run this condition skips
+    # would take the place of one that waits.
+    concurrency:
+      group: turn
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -37,5 +51,6 @@ jobs:
       - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         with:
           script: |
-            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/triage/turn.cjs`);
-            await run({ github, context, core });
+            const triage = `${process.env.GITHUB_WORKSPACE}/.github/triage`;
+            const turns = await require(`${triage}/turn.cjs`).run({ github, context, core });
+            await require(`${triage}/summary.cjs`).run({ github, context, core, turns });

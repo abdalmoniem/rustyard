@@ -19,11 +19,14 @@ on:
       - site/install.ps1
       - site/art/band.svg
       - "!**.md"
+      - "!.github/workflows/checks-passed.yml"
       - "!.github/workflows/codeql.yml"
       - "!.github/workflows/comments.yml"
+      - "!.github/workflows/dependabot-merge.yml"
       - "!.github/workflows/deps.yml"
       - "!.github/workflows/install-test.yml"
       - "!.github/workflows/nix.yml"
+      - "!.github/workflows/ops-alert.yml"
       - "!.github/workflows/readme-pictures.yml"
       - "!.github/workflows/release.yml"
       - "!.github/workflows/review.yml"
@@ -32,10 +35,12 @@ on:
       - "!.github/workflows/site-search.yml"
       - "!.github/workflows/thanks.yml"
       - "!.github/workflows/triage.yml"
+      - "!.github/workflows/turn.yml"
       - "!.github/workflows/windows.yml"
       - "!.github/workflows/worker.yml"
       - "!.github/workflows/workflows.yml"
       - "!.github/dependabot.yml"
+      - "!.github/triage/**"
       - "!worker/**"
   pull_request:
     paths:
@@ -48,11 +53,14 @@ on:
       - site/install.ps1
       - site/art/band.svg
       - "!**.md"
+      - "!.github/workflows/checks-passed.yml"
       - "!.github/workflows/codeql.yml"
       - "!.github/workflows/comments.yml"
+      - "!.github/workflows/dependabot-merge.yml"
       - "!.github/workflows/deps.yml"
       - "!.github/workflows/install-test.yml"
       - "!.github/workflows/nix.yml"
+      - "!.github/workflows/ops-alert.yml"
       - "!.github/workflows/readme-pictures.yml"
       - "!.github/workflows/release.yml"
       - "!.github/workflows/review.yml"
@@ -61,11 +69,15 @@ on:
       - "!.github/workflows/site-search.yml"
       - "!.github/workflows/thanks.yml"
       - "!.github/workflows/triage.yml"
+      - "!.github/workflows/turn.yml"
       - "!.github/workflows/windows.yml"
       - "!.github/workflows/worker.yml"
       - "!.github/workflows/workflows.yml"
       - "!.github/dependabot.yml"
+      - "!.github/triage/**"
       - "!worker/**"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -96,7 +108,7 @@ jobs:
       # only on main. Once a run there has failed, nothing is released until
       # main passes again (semantic-release.yml).
       matrix:
-        os: ${{ fromJSON(github.event_name == 'push'
+        os: ${{ fromJSON(github.ref == 'refs/heads/main'
           && '["ubuntu-latest", "macos-15-intel", "windows-latest", "ubuntu-24.04-arm"]'
           || '["ubuntu-latest", "macos-15-intel", "windows-latest"]') }}
     steps:

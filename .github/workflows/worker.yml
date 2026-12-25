@@ -18,6 +18,8 @@ on:
       - "crates/core/**"
       - "rust-toolchain.toml"
       - ".github/workflows/worker.yml"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read

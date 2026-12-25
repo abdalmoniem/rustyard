@@ -47,6 +47,8 @@ on:
       - "registry/incumbents.toml"
       - "README.md"
       - ".github/workflows/site-search.yml"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read

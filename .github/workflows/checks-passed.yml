@@ -1,0 +1,83 @@
+name: Checks passed
+
+# Sets the `Checks passed` status on the newest commit of every open pull
+# request, so that one status can say whether all its workflows passed
+# (CONTRIBUTING.md#maintainers). The rules are in .github/triage/checks.cjs. It
+# reads which workflows have to run from their own `paths:`, so there is no
+# second list to keep up to date.
+#
+# When a pull request stops one of main's workflows from running on it, or
+# GitHub does not show enough to decide, the status stays pending until a
+# maintainer has read the change and accepts that commit: run this workflow by
+# hand with the commit. A new commit has to be accepted again. That never hides
+# a run that failed or has not finished.
+#
+# It does not wait for the New app check, which has the `Malware check` status
+# of its own and waits for these workflows before it merges.
+#
+# workflow_run gives runs for pull requests from forks a token that can set a
+# status. It runs main's code only, and reads pull requests through the API.
+on:
+  # Every workflow that runs on pull requests, except the New app check:
+  # .github/triage/checks.test.cjs fails when one is missing. Triage runs on
+  # each of them, so a pull request that starts nothing else gets a status too.
+  workflow_run:
+    workflows:
+      - CI
+      - CodeQL
+      - Comments
+      - Dependencies
+      - Install test
+      - Link Worker
+      - Nix
+      - Registry
+      - Site search
+      - Triage
+      - Votes Worker
+      - Worker
+      - Workflows
+    types: [completed]
+  # Sets what a failed run of this workflow left out, on every open pull
+  # request. GitHub skips many scheduled runs, so that can take hours.
+  schedule:
+    - cron: "53 * * * *"
+  workflow_dispatch:
+    inputs:
+      accept:
+        description: "Accept this commit (all 40 characters), after reading what the status says about it"
+
+permissions: {}
+
+jobs:
+  status:
+    name: Set the status
+    if: >-
+      github.event_name != 'workflow_run' ||
+      contains(fromJSON('["pull_request", "pull_request_target", "dynamic"]'), github.event.workflow_run.event)
+    # Of the jobs that wait, GitHub keeps the newest, and that one sees every
+    # workflow that ended before it. Cancelling the one in progress could leave
+    # an old status behind. An accepted commit has a group of its own, so that
+    # a workflow that ends cannot take its place. Jobs in different groups can
+    # look at the same commit: checks.cjs reads again after it writes.
+    concurrency:
+      group: checks-passed-${{ github.event.workflow_run.head_sha || (inputs.accept && format('accept-{0}', inputs.accept)) || 'all' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+      statuses: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.repository.default_branch }}
+          sparse-checkout: |
+            .github/triage
+            .github/workflows
+          persist-credentials: false
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            const { run } = require(`${process.env.GITHUB_WORKSPACE}/.github/triage/checks.cjs`);
+            await run({ github, context, core });

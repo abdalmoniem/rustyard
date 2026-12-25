@@ -12,6 +12,8 @@ on:
       - "link-worker/**"
       - "rust-toolchain.toml"
       - ".github/workflows/link-worker.yml"
+  # After an automatic merge, which starts no workflow (dependabot-merge.yml).
+  workflow_dispatch:
 
 permissions:
   contents: read
