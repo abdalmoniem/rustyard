@@ -43,11 +43,12 @@ name: New app check
 #   maintainer was asked to decide. Right before the merge it compares the
 #   current release with the one in the comment, and a newer one has to be
 #   checked first: it takes the green status back, and the New app recheck
-#   workflow starts a new check. The `hold` label stops it, and so does
-#   `blocked` when a person added it. Otherwise it says why and takes the
-#   label off. One that changes more than new apps is merged by hand. An app
-#   listed without proof of its build has no Verified build badge, which the
-#   Registry workflow sets.
+#   workflow starts a new check. Without the label, the status stays green when
+#   GitHub cannot say what the current release is. The `hold` label stops it,
+#   and so does `blocked` when a person added it. Otherwise it says why and
+#   takes the label off. One that changes more than new apps is merged by hand.
+#   An app listed without proof of its build has no Verified build badge, which
+#   the Registry workflow sets.
 #
 #   With the repository variable AUTO_MERGE_CLEAN_APPS set to `true`, it also
 #   merges a pull request without the label when every row of the comment is a
@@ -786,23 +787,44 @@ jobs:
           id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
             --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .id' | tail -n1)
           gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$RUNNER_TEMP/checked.md"
-          if out=$(target/debug/rustyard-registry same-release registry "$RUNNER_TEMP/checked.md" review/submitted/*.toml 2>&1); then
+          status="it is checked again within about an hour"
+          next="The check runs again within about an hour, or at once with the \`recheck\` label."
+          for pause in 20 40 60 0; do
+            if out=$(target/debug/rustyard-registry same-release registry "$RUNNER_TEMP/checked.md" review/submitted/*.toml 2>&1); then
+              echo "$out"
+              echo "same=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "$out"
-            echo "same=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          echo "$out"
-          {
-            echo "what it would list is not what was checked:"
+            [ "$ROUTE" = clean ] || break
+            compared=$(target/debug/rustyard-registry outdated registry "$RUNNER_TEMP/checked.md" review/submitted/*.toml) || true
+            if grep -qx outdated=true <<<"$compared"; then
+              if ! grep -q '^recheck=<' <<<"$compared"; then
+                status="add the recheck label to check it"
+                next="This release already started a check. Add the \`recheck\` label to check it again."
+              fi
+              break
+            fi
+            compared=""
+            sleep "$pause"
+          done
+          why() {
+            echo "$1:"
             echo
             echo '```text'
             tail -n 30 <<<"$out"
             echo '```'
             echo
-            echo "The check runs again within about an hour, or at once with the \`recheck\` label."
-          } > "$RUNNER_TEMP/why.md"
+            echo "$2"
+          }
+          if [ "$ROUTE" = clean ] && [ -z "$compared" ]; then
+            why "the current release could not be compared with the one that was checked" \
+              "The result of the check still stands." > "$RUNNER_TEMP/why.md"
+            exit 0
+          fi
+          why "what it would list is not what was checked" "$next" > "$RUNNER_TEMP/why.md"
           gh api "repos/$GITHUB_REPOSITORY/statuses/$SHA" -f context="Malware check" -f state=pending \
-            -f description="Not the release that was checked: it is checked again within about an hour" \
+            -f description="Not the release that was checked: $status" \
             -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" > /dev/null
           # The New app recheck workflow finds the newer release of a clean one
           # by itself, and checks each release only once.
