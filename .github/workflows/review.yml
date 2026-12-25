@@ -54,8 +54,8 @@ name: New app check
 #   merges a pull request without the label when every row of the comment is a
 #   plain ✅ (`clean` from the verdict: at most 3 apps, all new, all scanned)
 #   and `rustyard-registry objections` finds nothing that asks for a
-#   maintainer. The steps after that are the same. GitHub gives a job the
-#   variable's value when it starts, so to stop one that runs, add `hold`.
+#   maintainer. The steps after that are the same. A check that is already
+#   running can still use the variable's old value: add `hold` to stop one.
 #
 # A push that changes no manifest, such as merging main into the branch,
 # keeps the last verdict instead of checking again. Adding the `recheck`
