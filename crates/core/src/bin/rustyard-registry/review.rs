@@ -570,6 +570,26 @@ fn virustotal_check(files: &[File], vt: Option<&mut dyn Scanner>, now: u64) -> S
     }
 }
 
+pub fn ask_to_split(apps: &mut [AppReview]) {
+    let scans = |c: &Check| c.name == VIRUSTOTAL && c.outcome != Outcome::Unproven;
+    let files: usize = apps
+        .iter()
+        .filter(|a| a.checks.iter().any(scans))
+        .filter_map(|a| Some(a.target.as_ref()?.files.len()))
+        .sum();
+    if files <= REVIEW_REQUESTS as usize {
+        return;
+    }
+    let checks = apps.iter_mut().flat_map(|a| &mut a.checks);
+    for c in checks.filter(|c| c.name == VIRUSTOTAL && c.outcome == Outcome::Wait) {
+        c.until = None;
+        c.detail = format!(
+            "Not scanned in full: the pull request has {files} files to scan, and one check can ask VirusTotal about \
+             {REVIEW_REQUESTS}. Split it into smaller pull requests."
+        );
+    }
+}
+
 #[derive(Default)]
 struct Engines(Option<(u32, u32)>);
 
@@ -1199,6 +1219,55 @@ pub(super) mod tests {
         };
         assert_eq!(scan_file(&files[0], &mut vt, 3).1, Verdict::OutOfBudget);
         assert_eq!((vt.downloads, vt.uploads), (0, 0));
+    }
+
+    #[test]
+    fn a_pull_request_with_more_files_than_one_check_scans_is_to_be_split() {
+        use super::super::audit::verdict;
+        let app = |id: &str, files: usize, outcome: Outcome| {
+            let mut check = Check::new(VIRUSTOTAL, outcome, "x");
+            check.until = (outcome == Outcome::Wait).then(|| "2026-12-20T00:00:00Z".to_string());
+            let file = FileRef {
+                name: "a.zip".into(),
+                url: "https://example.com/a.zip".into(),
+                sha256: None,
+            };
+            AppReview {
+                id: id.into(),
+                added: true,
+                markdown: String::new(),
+                checks: vec![check],
+                notes: String::new(),
+                maker: None,
+                target: Some(Target {
+                    owner: "a".into(),
+                    repo: id.into(),
+                    tag: None,
+                    commit: None,
+                    downloads: true,
+                    linux: None,
+                    files: vec![file; files],
+                }),
+            }
+        };
+        let most = REVIEW_REQUESTS as usize;
+        let mut fits = vec![
+            app("a", most - 1, Outcome::Pass),
+            app("b", 1, Outcome::Wait),
+            app("c", 9, Outcome::Unproven),
+        ];
+        let before = fits.clone();
+        ask_to_split(&mut fits);
+        assert_eq!(fits, before);
+
+        let mut many = vec![app("a", most, Outcome::Pass), app("b", 1, Outcome::Wait)];
+        ask_to_split(&mut many);
+        assert_eq!(many[0].checks[0].detail, "x");
+        assert_eq!(many[1].checks[0].until, None);
+        let v = verdict(many, Vec::new(), true, &[]).unwrap();
+        assert!(!v.cleared && v.until.is_none());
+        assert!(v.comment.contains("161 files to scan"), "{}", v.comment);
+        assert!(v.comment.contains("Split it into smaller"), "{}", v.comment);
     }
 
     #[test]

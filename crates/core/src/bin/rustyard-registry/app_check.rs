@@ -23,7 +23,7 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
     let mut vt = review::VirusTotal::for_a_review();
     let mut gh = review::GitHub::default();
     let now = now_secs();
-    let apps: Vec<audit::AppReview> = files
+    let mut apps: Vec<audit::AppReview> = files
         .iter()
         .filter_map(|f| {
             review::review_one(
@@ -40,6 +40,7 @@ pub(super) fn review_files(dir: &Path, out: &Path, files: &[&str]) -> Result<(),
             )
         })
         .collect();
+    review::ask_to_split(&mut apps);
     for a in &apps {
         for c in &a.checks {
             println!("{}: {}: {:?}: {}", a.id, c.name, c.outcome, c.detail);
