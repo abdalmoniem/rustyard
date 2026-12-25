@@ -192,7 +192,9 @@ impl PackageData for Online {
             (Manager::Homebrew, [user, tap, name]) => from_tap(user, tap, &["Formula", "HomebrewFormula"], name),
             (Manager::HomebrewCask, [user, tap, name]) => from_tap(user, tap, &["Casks"], name),
             (Manager::Winget, [id]) => winget(id),
-            (Manager::Scoop, [name]) => scoop(name),
+            (Manager::Scoop, [name]) => scoop(&["Main", "Extras"], name),
+            (Manager::Scoop, ["main", name]) => scoop(&["Main"], name),
+            (Manager::Scoop, ["extras", name]) => scoop(&["Extras"], name),
             (Manager::Flatpak, [id]) => json(&format!("https://flathub.org/api/v2/appstream/{id}"), |v| {
                 values(&v["urls"])
             }),
@@ -329,8 +331,8 @@ fn quoted(line: &str) -> Option<&str> {
     line[start + 1..].split_once(quote).map(|(text, _)| text)
 }
 
-fn scoop(name: &str) -> Lookup {
-    for bucket in ["Main", "Extras"] {
+fn scoop(buckets: &[&str], name: &str) -> Lookup {
+    for bucket in buckets {
         let url = format!("https://raw.githubusercontent.com/ScoopInstaller/{bucket}/HEAD/bucket/{name}.json");
         let found = json(&url, |v| {
             let builds = v["architecture"].as_object().into_iter().flat_map(|a| a.values());
