@@ -5,10 +5,10 @@ use toml::{Table, Value};
 pub(super) fn incumbents_added(base: &Path, head: &Path, apps: &[&str]) -> Result<(), Vec<String>> {
     let found = compare(base, head, apps).unwrap_or_else(|e| vec![e]);
     if found.is_empty() {
-        println!("incumbents.toml only adds programs the submitted apps replace.");
+        eprintln!("incumbents.toml only adds programs the submitted apps replace.");
         return Ok(());
     }
-    println!("incumbents.toml needs a maintainer: {}.", found.join("; "));
+    eprintln!("incumbents.toml needs a maintainer: {}.", found.join("; "));
     Err(Vec::new())
 }
 
@@ -85,8 +85,15 @@ fn programs<'a>(list: Option<&'a Value>, label: &str) -> Result<Vec<Program<'a>>
 fn named_by(apps: &[Table]) -> Result<BTreeSet<Option<&str>>, String> {
     let mut names = BTreeSet::new();
     for app in apps {
-        for alternative in tables(app.get("alternatives_to"), "alternatives_to")? {
-            names.insert(text(alternative, "name")?);
+        let Some(list) = app.get("alternatives_to") else {
+            continue;
+        };
+        for alternative in list.as_array().ok_or("`alternatives_to` is not a list")? {
+            names.insert(match alternative {
+                Value::String(name) => Some(name.as_str()),
+                Value::Table(detailed) => text(detailed, "name")?,
+                _ => return Err("`alternatives_to` has an entry that is not a name".into()),
+            });
         }
     }
     Ok(names)
@@ -131,6 +138,17 @@ mod tests {
                 "it adds `jq`, which no submitted app names in alternatives_to".into()
             ])
         );
+    }
+
+    #[test]
+    fn a_plain_name_in_alternatives_to_counts() {
+        let head = format!("{BASE}[[incumbent]]\nid = \"jq\"\nname = \"jq\"\n");
+        assert_eq!(
+            check(&head, &["alternatives_to = [\"grep\", \"jq\", { name = \"sed\" }]"]),
+            Ok(vec![])
+        );
+        assert!(check(&head, &["alternatives_to = [1]"]).is_err());
+        assert!(check(&head, &["alternatives_to = \"jq\""]).is_err());
     }
 
     #[test]
