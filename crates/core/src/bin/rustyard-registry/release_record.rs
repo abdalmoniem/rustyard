@@ -7,6 +7,7 @@ use rustyard_core::manifest::Manifest;
 use rustyard_core::policy::Policy;
 use rustyard_core::virustotal;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeSet;
 use std::path::Path;
 
 const START: &str = "<!-- rustyard-review-release: ";
@@ -56,48 +57,80 @@ fn read(comment: &str) -> Result<Vec<Record>, String> {
     serde_json::from_str(line).map_err(|e| format!("The release in the New app check comment: {e}. {RECHECK}"))
 }
 
+#[derive(Debug, PartialEq)]
+enum Since {
+    Same,
+    Changed(String),
+    Unknown(String),
+}
+
+fn since(was: &Record, now: &Record) -> Since {
+    let name = |v: &Option<String>| v.as_deref().map_or("none".to_string(), plain);
+    if was.tag != now.tag {
+        return Since::Changed(format!(
+            "release {} is out, and the check was of {}",
+            name(&now.tag),
+            name(&was.tag)
+        ));
+    }
+    if was.tag.is_some() {
+        match (&was.commit, &now.commit) {
+            (Some(before), Some(after)) if before == after => {}
+            (Some(before), Some(after)) => {
+                return Since::Changed(format!(
+                    "tag {} points at commit {}, and the check was of {}",
+                    name(&now.tag),
+                    plain(&short(after)),
+                    plain(&short(before))
+                ));
+            }
+            _ => return Since::Unknown(format!("the commit of tag {} is not known", name(&now.tag))),
+        }
+    }
+    let differs = |file: &(String, Option<String>), others: &[(String, Option<String>)]| {
+        !others
+            .iter()
+            .any(|(n, sha)| *n == file.0 && (sha.is_none() || file.1.is_none() || *sha == file.1))
+    };
+    let new = now.files.iter().filter(|f| differs(f, &was.files));
+    let gone = was.files.iter().filter(|f| differs(f, &now.files));
+    let changed: BTreeSet<String> = new.chain(gone).map(|(n, _)| plain(n)).collect();
+    if !changed.is_empty() {
+        let names: Vec<String> = changed.into_iter().collect();
+        return Since::Changed(format!("its files changed since the check: {}", names.join(", ")));
+    }
+    match was.files.iter().chain(&now.files).find(|(_, sha)| sha.is_none()) {
+        Some((file, _)) => Since::Unknown(format!("{} has no known hash to compare", plain(file))),
+        None => Since::Same,
+    }
+}
+
 fn difference(checked: &[Record], now: &Record) -> Option<String> {
     let app = plain(&now.app);
     let Some(was) = checked.iter().find(|r| r.app == now.app) else {
         return Some(format!("{app}: the New app check has not checked it. {RECHECK}"));
     };
-    let name = |v: &Option<String>| v.as_deref().map_or("none".to_string(), plain);
-    let commit = |v: &Option<String>| v.as_deref().map_or("unknown".to_string(), |c| plain(&short(c)));
-    let changed = if was.tag != now.tag {
-        format!(
-            "release {} is out, and the check was of {}",
-            name(&now.tag),
-            name(&was.tag)
-        )
-    } else if was.tag.is_some() && (was.commit.is_none() || was.commit != now.commit) {
-        format!(
-            "tag {} points at commit {}, and the check was of {}",
-            name(&now.tag),
-            commit(&now.commit),
-            commit(&was.commit)
-        )
-    } else if let Some((file, _)) = was.files.iter().chain(&now.files).find(|(_, sha)| sha.is_none()) {
-        format!("{} has no known hash to compare", plain(file))
-    } else if was.files != now.files {
-        let new = now.files.iter().filter(|f| !was.files.contains(f));
-        let gone = was.files.iter().filter(|f| !now.files.contains(f));
-        let mut names: Vec<String> = new.chain(gone).map(|(n, _)| plain(n)).collect();
-        names.sort();
-        names.dedup();
-        format!("its files changed since the check: {}", names.join(", "))
-    } else {
-        return None;
-    };
-    Some(format!("{app}: {changed}. {RECHECK}"))
+    match since(was, now) {
+        Since::Same => None,
+        Since::Changed(why) | Since::Unknown(why) => Some(format!("{app}: {why}. {RECHECK}")),
+    }
+}
+
+fn checked_releases(comment: &Path) -> Result<Vec<Record>, Vec<String>> {
+    let text = std::fs::read_to_string(comment).map_err(|e| vec![format!("{}: {e}", comment.display())])?;
+    read(&text).map_err(|e| vec![e])
+}
+
+fn read_policy(dir: &Path) -> Result<Policy, Vec<String>> {
+    match std::fs::read_to_string(dir.join("security.toml")) {
+        Ok(t) => Policy::parse(&t).map_err(|e| vec![format!("security.toml: {e}")]),
+        Err(_) => Ok(Policy::default()),
+    }
 }
 
 pub(super) fn same_release(dir: &Path, comment: &Path, manifests: &[&str]) -> Result<(), Vec<String>> {
-    let text = std::fs::read_to_string(comment).map_err(|e| vec![format!("{}: {e}", comment.display())])?;
-    let checked = read(&text).map_err(|e| vec![e])?;
-    let policy = match std::fs::read_to_string(dir.join("security.toml")) {
-        Ok(t) => Policy::parse(&t).map_err(|e| vec![format!("security.toml: {e}")])?,
-        Err(_) => Policy::default(),
-    };
+    let checked = checked_releases(comment)?;
+    let policy = read_policy(dir)?;
     if manifests.is_empty() {
         return Err(vec!["No manifest to compare.".into()]);
     }
@@ -113,6 +146,39 @@ pub(super) fn same_release(dir: &Path, comment: &Path, manifests: &[&str]) -> Re
         return Ok(());
     }
     Err(differences)
+}
+
+pub(super) fn outdated(dir: &Path, comment: &Path, manifests: &[&str]) -> Result<(), Vec<String>> {
+    let checked = checked_releases(comment)?;
+    let policy = read_policy(dir)?;
+    println!(
+        "outdated={}",
+        any_changed(&checked, manifests, &mut |path| current(path, &policy))?
+    );
+    Ok(())
+}
+
+fn any_changed(
+    checked: &[Record],
+    manifests: &[&str],
+    current: &mut dyn FnMut(&Path) -> Result<Record, String>,
+) -> Result<bool, Vec<String>> {
+    let mut unread = Vec::new();
+    for path in manifests.iter().map(Path::new) {
+        let id = path.file_stem().and_then(|s| s.to_str()).unwrap_or_default();
+        let Some(was) = checked.iter().find(|r| r.app == id) else {
+            continue;
+        };
+        match current(path).map(|now| since(was, &now)) {
+            Ok(Since::Same) => {}
+            Ok(Since::Changed(why)) => {
+                eprintln!("{}: {why}", plain(id));
+                return Ok(true);
+            }
+            Ok(Since::Unknown(why)) | Err(why) => unread.push(format!("{}: {}", plain(id), plain(&why))),
+        }
+    }
+    if unread.is_empty() { Ok(false) } else { Err(unread) }
 }
 
 fn current(path: &Path, policy: &Policy) -> Result<Record, String> {
@@ -188,7 +254,7 @@ mod tests {
                 "release v2 is out, and the check was of v1",
             ),
             (now("v1", Some("c2"), &files), "tag v1 points at commit c2"),
-            (now("v1", None, &files), "tag v1 points at commit unknown"),
+            (now("v1", None, &files), "the commit of tag v1 is not known"),
             (
                 now("v1", Some("c1"), &[("a.zip", Some("33")), ("b.zip", Some("22"))]),
                 "its files changed since the check: a.zip",
@@ -208,6 +274,29 @@ mod tests {
         let mut other = now("v1", Some("c1"), &files);
         other.app = "other".into();
         assert!(differs(other).unwrap().contains("has not checked it"));
+    }
+
+    #[test]
+    fn only_a_release_known_to_differ_is_outdated() {
+        let files = [("a.zip", Some("11")), ("b.zip", None)];
+        let checked = [now("v1", Some("c1"), &files)];
+        let run = |answer: Result<Record, String>, manifest: &str| {
+            any_changed(&checked, &[manifest], &mut |_| answer.clone())
+        };
+        let changed_beside_unknown = now("v1", Some("c1"), &[("a.zip", Some("33")), ("b.zip", None)]);
+        assert_eq!(run(Ok(now("v2", Some("c2"), &files)), "x/tool.toml"), Ok(true));
+        assert_eq!(run(Ok(changed_beside_unknown), "x/tool.toml"), Ok(true));
+        assert_eq!(run(Err("HTTP 502".into()), "x/other.toml"), Ok(false));
+        for unread in [
+            Ok(now("v1", Some("c1"), &files)),
+            Ok(now("v1", None, &files)),
+            Err("HTTP 502".into()),
+        ] {
+            assert!(run(unread, "x/tool.toml").is_err());
+        }
+        let known = [now("v1", Some("c1"), &files[..1])];
+        let same = any_changed(&known, &["tool.toml"], &mut |_| Ok(known[0].clone()));
+        assert_eq!(same, Ok(false));
     }
 
     #[test]

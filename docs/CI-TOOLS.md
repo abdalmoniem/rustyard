@@ -88,6 +88,14 @@ rustyard-registry same-release <registry-dir> <comment.md> <manifest.toml>...
 
 Compares the release each manifest resolves to now with the tag, commit and file hashes the New app check recorded in its comment. Fails when one differs or was not recorded.
 
+### `outdated`
+
+```
+rustyard-registry outdated <registry-dir> <comment.md> <manifest.toml>...
+```
+
+Makes the same comparison for the apps the comment recorded, and prints `outdated=true` when one is known to have another release, commit or files, and `outdated=false` when none has. Fails when it cannot tell.
+
 ### `fits-main`
 
 ```
