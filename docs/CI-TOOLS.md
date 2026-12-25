@@ -94,7 +94,7 @@ Compares the release each manifest resolves to now with the tag, commit and file
 rustyard-registry outdated <registry-dir> <comment.md> <manifest.toml>...
 ```
 
-Makes the same comparison for the apps the comment recorded, and prints `outdated=true` when one is known to have another release, commit or files, and `outdated=false` when none has. Fails when it cannot tell.
+Makes the same comparison for the apps the comment recorded, and prints `outdated=true` when one is known to have another release, commit or files, and `outdated=false` when none has. Fails when it cannot tell. It also prints `recheck=` with a line for the comment that names the releases a check was started for, or nothing after the `=` when the comment already names each one that changed.
 
 ### `fits-main`
 
@@ -103,6 +103,14 @@ rustyard-registry fits-main <pull-request>
 ```
 
 Lays a pull request's changes over the current main's registry and validates the result. Run it in a clone of the repository, with `gh` signed in.
+
+### `objections`
+
+```
+rustyard-registry objections <pull-request> <head-commit>
+```
+
+Fails, and says why, when a pull request must not merge without a maintainer: it is closed or a draft, has a newer commit than `<head-commit>`, has the label `hold`, `blocked` or `waiting on author`, a person ever added `waiting on author`, or a review asks for changes. Needs `gh` signed in.
 
 ### `published-file`
 
