@@ -4,6 +4,7 @@ use crate::manifest::Manifest;
 use crate::registry::Meta;
 use std::io::{BufRead, BufReader, Read};
 use std::process::Child;
+use std::time::Instant;
 
 const HELPER: &str = "install::running_tests::waits_until_its_input_ends";
 
@@ -88,6 +89,18 @@ fn update(paths: &Paths, program: &Path) {
     swap_into(&new, program).unwrap();
 }
 
+// EXTERNAL: Windows can list a program for a moment after it ended and was waited for.
+fn note_after_it_ended(running: &Running, new: &Receipt) -> Option<String> {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        let note = running.note_with(new, &pids());
+        if note.is_none() || Instant::now() >= deadline {
+            return note;
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn an_update_says_that_the_old_version_still_runs() {
     let (dir, paths, program) = installed("running-inside");
@@ -109,7 +122,7 @@ fn an_update_says_that_the_old_version_still_runs() {
     );
     drop(tool);
     assert_eq!(
-        running.note_with(&new, &pids()),
+        note_after_it_ended(&running, &new),
         None,
         "it was closed during the update"
     );

@@ -227,7 +227,7 @@ pub(super) fn program_stem(p: &Path) -> String {
 }
 
 fn is_platform_word(word: &str) -> bool {
-    const WORDS: [&str; 30] = [
+    const WORDS: [&str; 31] = [
         "x86",
         "x64",
         "amd64",
@@ -249,6 +249,7 @@ fn is_platform_word(word: &str) -> bool {
         "unknown",
         "linux",
         "linux64",
+        "lnx",
         "pc",
         "windows",
         "win",

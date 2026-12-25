@@ -2,6 +2,7 @@ name = "masstin"
 repository = "https://github.com/jupyterj0nes/masstin"
 description = "Builds a timeline of logins between computers from Windows, Linux and macOS logs."
 category = "system"
+gui = true
 
 [packages]
 cargo = "masstin"

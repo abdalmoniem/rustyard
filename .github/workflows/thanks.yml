@@ -3,7 +3,8 @@ name: Thanks
 # Thanks the author of a merged pull request with their crew level and stamps
 # (CONTRIBUTING.md#crew-levels-and-stamps). The team and bots get no comment.
 # Then starts the Site workflow, which updates the contributors on the About
-# page and in the README's picture.
+# page, unless the merge leads to a run of it anyway. The README's picture
+# follows within a day (readme-pictures.yml).
 #
 # pull_request_target gives a merged pull request from a fork a token that can
 # comment. The job builds and runs only main's code, and the build gets no token.
@@ -44,9 +45,8 @@ jobs:
         with:
           ref: main
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       - run: cargo build -q --locked -p xtask
       - name: Comment
@@ -67,5 +67,12 @@ jobs:
           fi
           { echo "$marker"; cat thanks.md; } > comment.md
           gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" -F "body=@comment.md" > /dev/null
+          files=$(gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate --jq '.[].filename' || true)
+          # The paths that start Registry, which starts Site, and those in
+          # site.yml's push trigger.
+          if grep -qE '^(registry/|crates/(core|site-web)/|crates/rustyard/assets/logo-[^/]*\.png$|crates/xtask/src/site_web\.rs$|site/|docs/assets/hero\.(gif|avif|png)$|Cargo\.lock$|\.github/workflows/site\.yml$)' <<<"$files"; then
+            echo "The merge itself leads to a Site run."
+            exit 0
+          fi
           gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main ||
             echo "::warning::The Site workflow did not start, so the contributors update with its hourly run"

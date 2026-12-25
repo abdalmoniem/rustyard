@@ -1039,6 +1039,22 @@ fn a_plan_to_install_a_package_stops_when_its_manager_gives_no_answer() {
     assert!(adopting(planned(), &|_, _| Ok(true)).unwrap().adopts());
 }
 
+#[test]
+fn winget_and_scoop_can_be_answered_on_windows() {
+    let detached = |os| -> Vec<Manager> {
+        Manager::ALL
+            .into_iter()
+            .filter(|m| Console::Watched.fit_for(*m, os) == Console::Detached)
+            .collect()
+    };
+    assert_eq!(detached(Os::Windows), [Manager::Winget, Manager::Scoop]);
+    assert!(detached(Os::Macos).is_empty());
+    assert!(detached(Os::Linux).is_empty());
+    for manager in Manager::ALL {
+        assert_eq!(Console::Terminal.fit_for(manager, Os::Windows), Console::Terminal);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 fn a_watched_manager_is_heard_and_a_detached_one_is_not() {

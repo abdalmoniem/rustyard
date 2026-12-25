@@ -223,7 +223,7 @@ pub fn classify(name: &str) -> Traits {
         Some(Os::Macos)
     } else if is_android(&n) {
         None
-    } else if n.contains("linux") {
+    } else if n.contains("linux") || has("lnx") {
         Some(Os::Linux)
     } else if format == Some(Format::Binary) && n.ends_with(".exe") {
         Some(Os::Windows)
@@ -732,6 +732,22 @@ mod tests {
             pick(&names, Os::Macos, Arch::X86_64).unwrap(),
             "tool-macos-universal.zip"
         );
+    }
+
+    #[test]
+    fn lnx_is_linux_as_its_own_token() {
+        let names = [
+            "ptags-v0.3.5-aarch64-mac.zip",
+            "ptags-v0.3.5-x86_64-lnx.zip",
+            "ptags-v0.3.5-x86_64-mac.zip",
+            "ptags-v0.3.5-x86_64-win.zip",
+        ];
+        assert_eq!(
+            pick(&names, Os::Linux, Arch::X86_64).unwrap(),
+            "ptags-v0.3.5-x86_64-lnx.zip"
+        );
+        assert_eq!(pick(&names, Os::Linux, Arch::Aarch64), None);
+        assert_eq!(classify("lnxtool-x86_64.zip").os, None);
     }
 
     #[test]

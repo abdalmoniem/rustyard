@@ -1,6 +1,6 @@
 name = "SwarmLLM"
 repository = "https://github.com/enapt/SwarmLLM"
-description = "Runs AI chat models on your own computer, or shared between several computers."
+description = "Runs AI chat models on your computer, and splits big ones with other people's computers over the internet. Yours works for them too while the app is open, and they may be able to read your chat."
 category = "development"
 
 [install.windows]

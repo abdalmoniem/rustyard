@@ -6,11 +6,13 @@ on:
     paths:
       - "votes-worker/**"
       - "crates/core/src/failed_search.rs"
+      - "rust-toolchain.toml"
       - ".github/workflows/votes-worker.yml"
   pull_request:
     paths:
       - "votes-worker/**"
       - "crates/core/src/failed_search.rs"
+      - "rust-toolchain.toml"
       - ".github/workflows/votes-worker.yml"
 
 permissions:
@@ -32,11 +34,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
-          components: clippy, rustfmt
+      - name: Install Rust
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add wasm32-unknown-unknown
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           workspaces: votes-worker -> target
@@ -92,11 +93,11 @@ jobs:
           else
             echo "deploy=true" >> "$GITHUB_OUTPUT"
           fi
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
+      - name: Install Rust
         if: steps.go.outputs.deploy == 'true'
-        with:
-          toolchain: stable
-          targets: wasm32-unknown-unknown
+        run: |
+          rustup toolchain install --no-self-update
+          rustup target add wasm32-unknown-unknown
       # Built before the token is in any environment: build scripts of
       # third-party crates never see it.
       - name: Build

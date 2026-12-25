@@ -2,6 +2,3 @@ name = "rss-funnel"
 repository = "https://github.com/shouya/rss-funnel"
 description = "Filters, merges and changes RSS feeds on your own server."
 category = "server"
-
-[packages]
-cargo = "rss-funnel"

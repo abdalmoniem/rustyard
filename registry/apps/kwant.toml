@@ -1,0 +1,4 @@
+name = "kwant"
+repository = "https://github.com/alexsergivan/kwant"
+alternatives_to = ["Grok Bot", "Claude Duet", "OpenAI Dots"]
+category = "server"

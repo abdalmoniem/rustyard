@@ -1,4 +1,5 @@
 name = "ClipX"
+icon = "https://raw.githubusercontent.com/vegecederi/ClipX/HEAD/icon.png"
 repository = "https://github.com/vegecederi/ClipX"
 description = "Downloads video and audio from YouTube, Instagram, TikTok and other sites through yt-dlp, with a queue, playlists and a choice of format and quality."
 category = "productivity"

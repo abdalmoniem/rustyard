@@ -8,10 +8,10 @@ cargo = "suvadu"
 
 [install.macos]
 type = "tar.gz"
-asset_pattern = "suv-macos-v*.tar.gz"
+asset_pattern = "suv-macos-*.tar.gz"
 arches = ["aarch64"]
 
 [install.linux]
 type = "tar.gz"
-asset_pattern = "suv-linux-v*.tar.gz"
+asset_pattern = "suv-linux-*.tar.gz"
 arches = ["x86_64"]

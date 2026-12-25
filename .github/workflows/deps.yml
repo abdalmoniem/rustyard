@@ -23,26 +23,46 @@ on:
 permissions:
   contents: read
 
+# A newer push to the same pull request, or to main, replaces the run before it.
+concurrency:
+  group: deps-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  # One job and not four, because a job waits for a free runner longer than a
+  # check takes. Every check runs even when one before it fails.
   cargo-deny:
-    name: cargo deny (${{ matrix.manifest }})
+    name: cargo deny
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      # semantic-release bumps the path crates' versions only in the root
-      # lock file, so the Workers that use them are checked without --locked.
-      matrix:
-        include:
-          - { manifest: Cargo.toml, arguments: --locked }
-          - { manifest: worker/Cargo.toml, arguments: "" }
-          - { manifest: link-worker/Cargo.toml, arguments: --locked }
-          - { manifest: votes-worker/Cargo.toml, arguments: "" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+      - name: Rustyard
+        if: "!cancelled()"
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
         with:
-          manifest-path: ${{ matrix.manifest }}
+          manifest-path: Cargo.toml
           command: check
-          arguments: ${{ matrix.arguments }}
+          arguments: --locked
+      - name: Worker
+        if: "!cancelled()"
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: worker/Cargo.toml
+          command: check
+          arguments: --locked
+      - name: Link Worker
+        if: "!cancelled()"
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: link-worker/Cargo.toml
+          command: check
+          arguments: --locked
+      - name: Votes Worker
+        if: "!cancelled()"
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: votes-worker/Cargo.toml
+          command: check
+          arguments: --locked

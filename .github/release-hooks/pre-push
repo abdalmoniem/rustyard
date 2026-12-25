@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# main takes only commits with a green `Malware check` status, and GitHub can
-# set a status only on a commit it already has. So the version commit goes to
-# a branch of its own first. Any other commit gets no status.
+# main takes only commits with the statuses below green, and GitHub can set a
+# status only on a commit it already has. So the version commit goes to a
+# branch of its own first. Any other commit gets no status.
 set -euo pipefail
+export LC_ALL=C
 
 url=$2
 branch=refs/heads/release-check
-version_files=$'Cargo.lock\nCargo.toml\nserver.json'
+# comm needs this list sorted.
+version_files='Cargo.lock
+Cargo.toml
+server.json
+votes-worker/Cargo.lock
+worker/Cargo.lock'
 
 while read -r _ sha remote_ref on_main; do
   [ "$remote_ref" = refs/heads/main ] || continue
@@ -16,7 +22,9 @@ while read -r _ sha remote_ref on_main; do
   [ -z "$(comm -23 <(echo "$changed") <(echo "$version_files"))" ] || continue
 
   git push --quiet --no-verify "$url" "+$sha:$branch"
-  gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context="Malware check" -f state=success \
-    -f description="Changes only Rustyard's version" > /dev/null
+  for context in "Malware check" "Checks passed"; do
+    gh api "repos/$GITHUB_REPOSITORY/statuses/$sha" -f context="$context" -f state=success \
+      -f description="Changes only Rustyard's version" > /dev/null
+  done
   git push --quiet --no-verify "$url" ":$branch"
 done

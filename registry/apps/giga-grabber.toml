@@ -1,6 +1,7 @@
 name = "Giga Grabber"
 repository = "https://github.com/chanderlud/giga-grabber"
-description = "Downloads files from Mega."
+description = "Downloads files and folders from MEGA links. MEGA's own download limits still apply."
+unofficial = "MEGA"
 category = "productivity"
 gui = true
 

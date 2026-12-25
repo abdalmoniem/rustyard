@@ -2354,3 +2354,18 @@ name = "Craft The World"
 maker = "Dekovir"
 apps = ["Craft The World"]
 os = ["windows", "macos"]
+
+[[incumbent]]
+id = "grok-bot"
+name = "Grok Bot"
+maker = "xAI"
+
+[[incumbent]]
+id = "claude-duet"
+name = "Claude Duet"
+maker = "Anthropic"
+
+[[incumbent]]
+id = "openai-dots"
+name = "OpenAI Dots"
+maker = "OpenAI"

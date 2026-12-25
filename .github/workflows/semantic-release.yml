@@ -1,13 +1,24 @@
 name: Semantic Release
 
+# Releases everything merged since the last release, once a day. For an urgent
+# fix, start it by hand (Actions, Semantic Release, Run workflow). GitHub
+# starts scheduled runs late, sometimes by hours.
+#
 # A tag pushed with GITHUB_TOKEN starts no other workflow, so release.yml is
 # called from here rather than by its tag trigger.
 #
-# Tests run in CI (ci.yml) on the pull request and on the same push, not
-# here: a release does not wait for them.
+# Tests run in CI (ci.yml), not here. Nothing is released while the newest CI
+# run that finished on main is red. That run can be older than the released
+# commit; the run's summary then says so.
 on:
-  push:
-    branches: [main]
+  schedule:
+    - cron: "23 9 * * *"
+  workflow_dispatch:
+    inputs:
+      ignore_ci:
+        description: Release even when the newest CI run on main failed
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -25,6 +36,7 @@ jobs:
     # semantic-release waits for an exhausted API quota, which resets hourly.
     timeout-minutes: 75
     permissions:
+      actions: read
       contents: write
       issues: write
       pull-requests: write
@@ -32,28 +44,105 @@ jobs:
     outputs:
       version: ${{ steps.release.outputs.version }}
     steps:
+      # The newest commit, not the one the run was started for: a run can wait
+      # for hours, and semantic-release skips a branch that is behind.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: main
           fetch-depth: 0
+      # CI skips commits that change no code, and a newer push cancels the run
+      # before it. So this looks for the newest run with a result, whichever
+      # commit on main it tested. It does not wait for a newer run that is
+      # still going, but says that there is one.
+      - name: Did CI pass on main?
+        id: ci
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IGNORE_CI: ${{ inputs.ignore_ci == true }}
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&per_page=100" \
+            --jq '.workflow_runs[]
+              | [.head_sha, (if .status == "completed" then .conclusion else "unfinished" end), .html_url]
+              | @tsv' > runs.tsv
+          sha="" result=missing url="" newer=""
+          while IFS=$'\t' read -r run_sha run_result run_url; do
+            git merge-base --is-ancestor "$run_sha" HEAD 2> /dev/null || continue
+            case "$run_result" in
+              unfinished | cancelled | skipped | neutral | stale)
+                newer=${newer:-"$run_url ($run_result)"}
+                ;;
+              *)
+                sha=$run_sha result=$run_result url=$run_url
+                break
+                ;;
+            esac
+          done < runs.tsv
+          rm runs.tsv
+          if [ "$result" = success ]; then
+            echo "CI passed on ${sha::8}: $url"
+            if [ -n "$newer" ]; then
+              untested="CI passed on ${sha::8}, but has no result yet for the newest code after it: $newer. Commits since then: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/compare/$sha...$(git rev-parse HEAD)"
+              echo "::notice title=The newest commits have no CI result::$untested"
+              echo "**The newest commits have no CI result.** $untested" >> "$GITHUB_STEP_SUMMARY"
+            fi
+            echo "release=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if [ "$result" = missing ]; then
+            why="No finished CI run was found on main."
+          else
+            why="The newest finished CI run on main ($url, commit ${sha::8}) ended as $result."
+          fi
+          if [ "$IGNORE_CI" = true ]; then
+            echo "::warning title=Released without a green CI run::$why"
+            echo "**Released without a green CI run.** $why" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=true" >> "$GITHUB_OUTPUT"
+          else
+            next="Fix main or rerun that CI run. The next daily run then releases, or start this workflow by hand. Its \`ignore_ci\` option releases anyway."
+            echo "::warning title=No release::$why $next"
+            echo "**No release.** $why $next" >> "$GITHUB_STEP_SUMMARY"
+            echo "release=false" >> "$GITHUB_OUTPUT"
+          fi
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        if: steps.ci.outputs.release == 'true'
         with:
           node-version: 26
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        if: steps.ci.outputs.release == 'true'
+        run: rustup toolchain install --no-self-update
       - name: Give the version commit the status main requires
+        if: steps.ci.outputs.release == 'true'
         run: git config core.hooksPath .github/release-hooks
+      # A merge while this runs makes GitHub refuse the version commit, or
+      # makes semantic-release skip a branch that is now behind. Neither leaves
+      # a tag, so it starts again from the new main. Once the version commit is
+      # on main, a failure is final: another try would find nothing to release
+      # and hide it.
       - name: Release
         id: release
+        if: steps.ci.outputs.release == 'true'
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: >-
-          npx --yes
-          -p semantic-release@26.0.2
-          -p @semantic-release/exec@8.0.0
-          -p @semantic-release/git@12.0.0
-          -p @semantic-release/github@13.0.0
-          semantic-release
+        run: |
+          for try in 1 2 3 4 5; do
+            start=$(git rev-parse HEAD)
+            status=0
+            npx --yes \
+              -p semantic-release@26.0.2 \
+              -p @semantic-release/exec@8.0.0 \
+              -p @semantic-release/git@12.0.0 \
+              -p @semantic-release/github@13.0.0 \
+              semantic-release || status=$?
+            git fetch --quiet origin main || true
+            if [ "$(git rev-parse origin/main)" = "$start" ] ||
+              { [ "$(git rev-parse HEAD)" != "$start" ] && git merge-base --is-ancestor HEAD origin/main; }; then
+              exit "$status"
+            fi
+            echo "::notice::main moved during try $try, so this starts again from its newest commit."
+            git reset --quiet --hard origin/main
+          done
+          echo "::error::main moved during each of 5 tries, so nothing was released."
+          exit 1
 
   build:
     name: Build

@@ -1,5 +1,0 @@
-name = "Cowork Forge"
-repository = "https://github.com/sopaco/cowork-forge"
-description = "Takes a software idea through requirements, design and code with AI agents."
-category = "development"
-gui = true

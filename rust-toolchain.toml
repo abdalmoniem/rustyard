@@ -1,0 +1,6 @@
+# Every workflow installs this version with `rustup toolchain install`, and a
+# pull request raises it, so a new Rust cannot break the others.
+[toolchain]
+channel = "1.101.0"
+profile = "minimal"
+components = ["rustfmt", "clippy"]

@@ -52,9 +52,8 @@ jobs:
           persist-credentials: false
           # On a pull request HEAD is the merge commit; HEAD^1 is the base.
           fetch-depth: 2
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
@@ -132,6 +131,7 @@ jobs:
     needs: build
     runs-on: ubuntu-latest
     permissions:
+      actions: write
       contents: write
       id-token: write
       attestations: write
@@ -162,6 +162,15 @@ jobs:
           gh release view registry >/dev/null 2>&1 || gh release create registry --title "Registry index" --notes "Generated through the day by the Registry workflow." --prerelease
           gh release upload registry index.json.gz --clobber
           gh release upload registry index.json index.json.sha256 --clobber
+      # Started here, not by a workflow_run trigger in site.yml: GitHub starts
+      # nothing after a run that a workflow started with its own token, which
+      # is how a release, Compat and the merge label start this one.
+      - name: Rebuild the website from the new index
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh workflow run site.yml -R "$GITHUB_REPOSITORY" --ref main ||
+            echo "::warning::The Site workflow did not start, so the website gets this index with its hourly run"
       # One open issue per application. A later run comments only with lines
       # the issue does not have yet, so a hold that lasts days is not repeated.
       - name: Open issues for held applications

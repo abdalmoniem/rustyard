@@ -1,0 +1,13 @@
+name = "Wren"
+repository = "https://github.com/SanX4/Wren-DAW"
+category = "productivity"
+gui = true
+icon = "https://raw.githubusercontent.com/SanX4/Wren-DAW/HEAD/brand/png/wren-app-icon-512.png"
+keywords = ["daw", "guitar", "recording", "amp sim", "practice", "metronome", "asio", "vst3"]
+alternatives_to = [
+  { name = "daw", relation = "partial", notes = "Covers recording, MIDI, editing, mixing with VST 3 and CLAP plugins, and guitar practice. No VST2, Windows only. Keep your DAW if you need those or a larger feature set.", compared_on = "windows", checked = "2026-12-24" },
+]
+
+[install.windows]
+type = "zip"
+asset_pattern = "Wren-*-windows-x64-portable.zip"

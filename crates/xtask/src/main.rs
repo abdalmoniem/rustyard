@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 const USAGE: &str = "usage:
-  cargo xtask set-version <version>   set the workspace version in Cargo.toml, Cargo.lock and server.json
+  cargo xtask set-version <version>   set the version in Cargo.toml, server.json and each Cargo.lock
   cargo xtask comments [<path>...]    find comments that the code should replace
   cargo xtask e2e <path-to-rustyard>  install, update and remove real applications
   cargo xtask packages <tag> <target> <rustyard> <out-dir>

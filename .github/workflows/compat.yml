@@ -8,36 +8,44 @@ name: Compat
 # The test jobs run other people's programs. They get no token, no secrets,
 # no checkout and no cache, and hand their results over as an artifact; the
 # publish job keeps only reports it expected from that platform. Each test
-# job stops starting new applications after 45 minutes, so the first runs
-# take a few days to get through the registry; each run that publishes
-# results starts the Registry workflow, which starts this one again.
+# job stops starting new applications after 45 minutes; the rest wait for the
+# next run.
+#
+# Apple silicon has a daily run of its own. GitHub often has no such runner
+# and cancels the job after 15 minutes, which fails the whole run.
 on:
-  workflow_run:
-    workflows: [Registry]
-    types: [completed]
-    branches: [main]
   schedule:
-    - cron: "41 6 * * *"
+    - cron: "41 0,6,12,18 * * *"
+    - cron: "11 3 * * *"
   workflow_dispatch:
     inputs:
+      apple_silicon:
+        description: Test Apple silicon (macos-aarch64) instead of the other platforms
+        type: boolean
+        default: false
       only:
         description: Test only these application ids (comma-separated) that are due a test
         type: string
         default: ""
       first_run:
-        description: Start with no earlier results, so every application is tested again
+        description: Drop the earlier results of every platform, so every application is tested again
         type: boolean
         default: false
 
 permissions: {}
 
 concurrency:
-  group: compat
+  group: compat-${{ (github.event.schedule == '11 3 * * *' || inputs.apple_silicon == true) && 'apple-silicon' || 'others' }}
   cancel-in-progress: false
+
+# Releases are built with full optimisation in release.yml. The tester only has
+# to run, and these settings build it in a fraction of the time.
+env:
+  CARGO_PROFILE_RELEASE_LTO: "false"
+  CARGO_PROFILE_RELEASE_CODEGEN_UNITS: "16"
 
 jobs:
   due:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -47,9 +55,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: compat
@@ -63,9 +70,12 @@ jobs:
           [ "$FIRST_RUN" = true ] || cargo run -q --release -p rustyard-core --bin rustyard-compat -- published-file compat.json inputs/compat.json
       - name: Find the platforms with applications due a test
         id: due
+        env:
+          APPLE_SILICON: ${{ github.event.schedule == '11 3 * * *' || inputs.apple_silicon == true }}
         run: |
           cargo build -q --release -p rustyard-core --bin rustyard-compat
-          platforms=$(target/release/rustyard-compat due inputs/index.json inputs/compat.json)
+          due=$(target/release/rustyard-compat due inputs/index.json inputs/compat.json)
+          platforms=$(jq -c --argjson apple "$APPLE_SILICON" 'map(select((. == "macos-aarch64") == $apple))' <<<"$due")
           echo "platforms=$platforms" >> "$GITHUB_OUTPUT"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -86,9 +96,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: compat
@@ -151,6 +160,11 @@ jobs:
   publish:
     needs: [due, test]
     if: always() && needs.due.result == 'success' && needs.due.outputs.platforms != '[]'
+    # The Apple silicon run can end at the same time as another one. Each adds
+    # its reports to the published file, so they publish one after the other.
+    concurrency:
+      group: compat-publish
+      cancel-in-progress: false
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -159,9 +173,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           key: compat
@@ -174,6 +187,12 @@ jobs:
         with:
           pattern: results-*
           path: results
+      - name: Fetch the results published since the tests began
+        env:
+          GH_TOKEN: ${{ github.token }}
+          FIRST_RUN: ${{ inputs.first_run == true }}
+        run: |
+          [ "$FIRST_RUN" = true ] || cargo run -q --release -p rustyard-core --bin rustyard-compat -- published-file compat.json inputs/compat.json
       - name: Keep the reports each platform was due
         id: merge
         run: |

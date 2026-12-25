@@ -1,16 +1,15 @@
 name: README pictures
 
 # GitHub shows its own copy of a picture in a README and keeps it for hours, one
-# in each region. After a deploy, this drops the copies of the contributors.
-# Cloudflare can serve the old picture for ten minutes more, and a region that
-# asks for it then keeps the old one again. So this drops them once more after
-# that. It cannot see other regions, so it does not skip this when the copy
-# nearest to it is right.
+# in each region. Once a day this drops the copies of the contributors, so the
+# next reader in each region gets the current picture.
+#
+# This does not run after each deploy: Cloudflare can serve the old picture for
+# ten minutes more, and a region that asks for it then keeps the old one again.
+# The job would have to hold a runner until that is over.
 on:
-  workflow_run:
-    workflows: [Site]
-    types: [completed]
-    branches: [main]
+  schedule:
+    - cron: "37 5 * * *"
   workflow_dispatch:
 
 permissions:
@@ -22,9 +21,8 @@ concurrency:
 
 jobs:
   refresh:
-    if: ${{ github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 5
     steps:
       - name: Refresh GitHub's copies
         env:
@@ -37,14 +35,9 @@ jobs:
             encoded=$(printf %s "https://rustyard.store/$picture" | od -An -v -tx1 | tr -d ' \n')
             copies+=("$(grep -oE "https://camo\.githubusercontent\.com/[0-9a-f]+/$encoded" readme.html | head -n 1)")
           done
-          drop() {
-            for copy in "${copies[@]}"; do
-              curl -fsS --max-time 30 --retry 3 -X PURGE "$copy" > /dev/null
-            done
-          }
-          drop
-          sleep "${WAIT:-660}"
-          drop
+          for copy in "${copies[@]}"; do
+            curl -fsS --max-time 30 --retry 3 -X PURGE "$copy" > /dev/null
+          done
           sleep 10
           for i in "${!pictures[@]}"; do
             curl -fsS --max-time 30 --retry 3 "https://rustyard.store/${pictures[i]}?run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" -o new.svg
@@ -52,6 +45,6 @@ jobs:
             if cmp -s copy.svg new.svg; then
               echo "${pictures[i]} is up to date."
             else
-              echo "::warning::GitHub still shows an old ${pictures[i]}"
+              echo "::warning::GitHub still shows an old ${pictures[i]}. The website may have been deployed in the last ten minutes: run this again later."
             fi
           done

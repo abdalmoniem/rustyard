@@ -584,10 +584,8 @@ impl Rustyard {
                 _ => {}
             },
             Message::Step(run, i, step) => {
-                if let Some(r) = self.run.as_mut().filter(|r| r.id == run)
-                    && let Some(row) = r.rows.get_mut(i)
-                {
-                    row.step = step;
+                if let Some(r) = self.run.as_mut().filter(|r| r.id == run) {
+                    r.advance(i, step);
                 }
             }
             Message::Tick(at) => {

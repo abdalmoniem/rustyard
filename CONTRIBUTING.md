@@ -291,7 +291,7 @@ cargo test --workspace
 cargo xtask comments
 ```
 
-Linux needs `libxkbcommon-dev` and `libwayland-dev` to build the app. CI runs the checks on Windows, macOS and Linux.
+Linux needs `libxkbcommon-dev` and `libwayland-dev` to build the app. CI runs the checks on Windows, macOS and Linux. Everyone builds with the Rust version in `rust-toolchain.toml`: rustup installs it when you first run `cargo`, and CI uses the same one.
 
 - **No comments.** The code says what it does. `cargo xtask comments` checks it, and [the few exceptions](docs/DEVELOPMENT.md#comments) need a marker.
 - **Keep it small.** A new dependency, module or abstraction needs a reason a reviewer can check. Say it in the pull request.
@@ -315,7 +315,7 @@ Pull requests are squash-merged, and the title decides the release:
 
 A new app needs no release: installed copies get it from the registry index within minutes of the merge. Use those scopes only when the installed program stays the same. A change to how Rustyard itself reads or shows registry data is `fix: …` or `feat: …`, or has the scope of the part it changes, such as `fix(app): …`.
 
-Releases are automatic: the version, tag, signed binaries and every package channel ([packaging/README.md](packaging/README.md)). Don't change the version by hand.
+Releases are automatic: the version, tag, signed binaries and every package channel ([packaging/README.md](packaging/README.md)). One goes out a day, with everything merged since the last, unless the newest finished CI run on `main` failed. A maintainer can [release an urgent fix](docs/DEVELOPMENT.md#releases) at once. Don't change the version by hand.
 
 ## Crew levels and stamps
 

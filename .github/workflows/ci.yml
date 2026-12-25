@@ -19,6 +19,7 @@ on:
       - site/install.ps1
       - site/art/band.svg
       - "!**.md"
+      - "!.github/workflows/codeql.yml"
       - "!.github/workflows/comments.yml"
       - "!.github/workflows/deps.yml"
       - "!.github/workflows/install-test.yml"
@@ -47,6 +48,7 @@ on:
       - site/install.ps1
       - site/art/band.svg
       - "!**.md"
+      - "!.github/workflows/codeql.yml"
       - "!.github/workflows/comments.yml"
       - "!.github/workflows/deps.yml"
       - "!.github/workflows/install-test.yml"
@@ -90,27 +92,54 @@ jobs:
       # macOS is tested on Intel only. Apple silicon runners waited 5-19
       # minutes in GitHub's queue, and GitHub cancelled jobs that never got
       # one, which failed the run.
+      # Linux on ARM runs the same code as Linux on x86-64, so it is tested
+      # only on main. Once a run there has failed, nothing is released until
+      # main passes again (semantic-release.yml).
       matrix:
-        os: [ubuntu-latest, macos-15-intel, windows-latest, ubuntu-24.04-arm]
+        os: ${{ fromJSON(github.event_name == 'push'
+          && '["ubuntu-latest", "macos-15-intel", "windows-latest", "ubuntu-24.04-arm"]'
+          || '["ubuntu-latest", "macos-15-intel", "windows-latest"]') }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: dtolnay/rust-toolchain@e3de266d830a87de7ef0d2a8fd0427848d6e58f1 # stable
-        with:
-          toolchain: stable
-          components: rustfmt, clippy
+      - name: Install Rust
+        run: rustup toolchain install --no-self-update
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Linux GUI build dependencies
         if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libxkbcommon-dev libwayland-dev
+      # Formatting and the registry validation give the same answer on every
+      # system. Clippy does not: it sees only the code of the system it runs on.
       - run: cargo fmt --all --check
+        if: matrix.os == 'ubuntu-latest'
       - run: cargo clippy --workspace --all-targets --all-features -- -D warnings
       - run: cargo clippy -p rustyard --no-default-features --all-targets -- -D warnings
+      # The steps below keep their own build commands, which then find
+      # everything compiled. The one after the tests also puts the right program
+      # back: the tests build it with other features.
+      # rust-cache reads CACHE_ON_FAILURE at the end of the job: a failed test
+      # on main still saves the cache, so pull requests need not compile all
+      # dependencies until main passes again. A run that fails or is cancelled
+      # before that line saves nothing: a cache stays until a dependency or the
+      # Rust version changes, and so would an incomplete one.
+      - name: Compile what the steps below run
+        shell: bash
+        run: |
+          cargo test --workspace --all-features --no-run
+          cargo build -p xtask
+          if [ "$RUNNER_OS" = Linux ]; then
+            cargo build -p rustyard-core --bin rustyard-registry
+            cargo build --release -p rustyard
+          else
+            cargo build -p rustyard
+          fi
+          echo "CACHE_ON_FAILURE=true" >> "$GITHUB_ENV"
       - run: cargo test --workspace --all-features
       - name: Validate registry manifests
+        if: matrix.os == 'ubuntu-latest'
         run: cargo run -q -p rustyard-core --bin rustyard-registry -- validate registry
       # The release build costs about 1.5 minutes on Windows and macOS, so only
       # Linux builds it for the size and speed check. The other systems run the

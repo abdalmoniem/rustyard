@@ -69,8 +69,19 @@ pub enum Console {
     Terminal,
     /// Apart from this program, which hears nothing of it.
     Detached,
-    /// [`Progress::Output`].
+    /// [`Progress::Output`], or `Detached` for a manager whose questions the user must be able to answer.
     Watched,
+}
+
+impl Console {
+    // EXTERNAL: WinGet and Scoop can ask a question, like whether the user accepts an agreement, and a watched
+    // command has no input to answer it with.
+    fn fit_for(self, manager: Manager, os: Os) -> Console {
+        match (self, manager, os) {
+            (Console::Watched, Manager::Winget | Manager::Scoop, Os::Windows) => Console::Detached,
+            _ => self,
+        }
+    }
 }
 
 fn run_manager(cmd: &CommandLine, console: Console, paths: &Paths, progress: &mut dyn FnMut(Progress)) -> Result<()> {
@@ -320,6 +331,7 @@ pub fn complete(
                 let cmd = manager.command(task, package)?;
                 check_copy(*job, &plan.name, *manager, || manager.has_installed(package))?;
                 progress(Progress::Run(cmd.display()));
+                let console = console.fit_for(*manager, host.platform.os);
                 run_manager(&cmd, console, paths, progress)?;
             } else {
                 check_copy(*job, &plan.name, *manager, || manager.has_installed(package))?;

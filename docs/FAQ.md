@@ -48,9 +48,9 @@ Yes. Claude Code, Codex and Cursor can use the local MCP server (`rustyard mcp`)
 
 ## Is Rustyard built with AI?
 
-Yes, much of it. We write Rustyard with a lot of help from [Claude Code](https://claude.com/product/claude-code), and part of the commit history names it as co-author. Every change to the code goes through CI, which runs the tests and installs, updates and removes real apps on Windows, macOS and Linux.
+Yes, much of it. We write Rustyard with a lot of help from [Claude Code](https://claude.com/product/claude-code), and part of the commit history names it as co-author. CI tests each pull request that changes the app's code: it runs the tests, then installs, updates and removes real apps on Windows, Intel Macs and Linux. These tests do not cover Macs with Apple silicon.
 
-Claude also reads the source of each new app for signs of malware. A maintainer decides what is listed. See [How a new app is checked](../CONTRIBUTING.md#how-a-new-app-is-checked).
+Claude also reads the source of each new app for signs of malware, once no other check has failed or is waiting. A maintainer decides what is listed. See [How a new app is checked](../CONTRIBUTING.md#how-a-new-app-is-checked).
 
 ## How do I get my app listed?
 

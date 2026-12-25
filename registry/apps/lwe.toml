@@ -1,5 +1,5 @@
 name = "LWE"
 repository = "https://github.com/YangYuS8/lwe"
-description = "Browses and applies Wallpaper Engine wallpapers on Linux."
+description = "Browses and applies Wallpaper Engine wallpapers on Linux. Needs Wallpaper Engine on Steam, and a Steam Web API key to browse the Workshop."
 category = "system"
 gui = true

@@ -20,8 +20,10 @@ pub fn system_of(navigator: &Navigator) -> &'static str {
 
 fn system(user_agent: &str, touch_points: i32) -> &'static str {
     let has = |s: &str| user_agent.contains(s);
-    // EXTERNAL: Safari on iPad sends the user agent of a Mac, and no Mac has a touch screen.
-    let ipad_as_mac = has("Macintosh") && touch_points > 1;
+    // EXTERNAL: Browsers on iPad run WebKit, can send the user agent of a Mac and report 5 touch points.
+    // EXTERNAL: On a Mac with a touch screen Chrome and Firefox report touch points too, and WebKit reports 0.
+    let mac_only_browser = has("Chrome/") || has("Firefox/");
+    let ipad_as_mac = has("Macintosh") && touch_points > 1 && !mac_only_browser;
     if has("Android") || has("iPhone") || has("iPad") || ipad_as_mac {
         ""
     } else if has("Windows") {
@@ -235,6 +237,27 @@ mod tests {
         assert_eq!(system(iphone, 5), "");
         assert_eq!(system(android, 5), "");
         assert_eq!(system(linux, 0), "linux");
+    }
+
+    #[test]
+    fn an_ipad_that_says_it_is_a_mac_gets_no_mac_download() {
+        let webkit = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)";
+        let safari = format!("{webkit} Version/26.4 Safari/605.1.15");
+        let chrome = format!("{webkit} CriOS/145 Version/11.1.1 Safari/605.1.15");
+        let firefox = format!("{webkit} FxiOS/162.0 Version/18.6 Safari/605.1.15");
+        assert_eq!(system(&safari, 5), "");
+        assert_eq!(system(&chrome, 5), "");
+        assert_eq!(system(&firefox, 5), "");
+    }
+
+    #[test]
+    fn a_mac_with_a_touch_screen_keeps_its_download() {
+        let safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.4 Safari/605.1.15";
+        let chrome = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/145.0.0.0 Safari/537.36";
+        let firefox = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10.15; rv:164.0) Gecko/20100101 Firefox/164.0";
+        assert_eq!(system(safari, 0), "macos");
+        assert_eq!(system(chrome, 16), "macos");
+        assert_eq!(system(firefox, 5), "macos");
     }
 
     #[test]
