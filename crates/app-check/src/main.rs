@@ -5,6 +5,7 @@ mod crates;
 mod deny;
 mod download;
 mod flags;
+mod included;
 mod kept;
 mod kept_reviews;
 mod patches;

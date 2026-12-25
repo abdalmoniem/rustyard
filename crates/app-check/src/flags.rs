@@ -1,4 +1,5 @@
 use crate::collect::{self, Priority};
+use crate::included::included;
 use crate::{Check, FLAGS, Outcome};
 use std::path::Path;
 
@@ -80,15 +81,18 @@ const DECODE_AND_RUN: &[(&str, &[&str])] = &[
 
 pub fn check(src: &Path) -> Check {
     let collect::Tree { files: paths, links } = collect::walk(src);
-    let macro_dirs = collect::macro_dirs(src, &paths);
+    let sources = collect::Sources {
+        macro_dirs: collect::macro_dirs(src, &paths),
+        included: included(src, &paths),
+    };
     let mut found = Vec::new();
-    let mut missed: Vec<String> = collect::unread_links(src, &links, &macro_dirs)
+    let mut missed: Vec<String> = collect::unread_links(src, &links, &sources.macro_dirs)
         .iter()
         .map(|l| format!("`{}` (a link)", crate::plain(l)))
         .collect();
     let mut read = 0;
     for rel in &paths {
-        let Some(priority) = collect::priority(rel, &macro_dirs) else {
+        let Some(priority) = sources.priority(rel) else {
             continue;
         };
         let name = rel.to_string_lossy().replace('\\', "/");
@@ -101,7 +105,7 @@ pub fn check(src: &Path) -> Check {
             Ok(texts) => {
                 read += 1;
                 for text in texts {
-                    found.extend(scan(&name, &text, &priority));
+                    found.extend(scan(&name, &text, &priority, sources.is_rust(rel)));
                 }
             }
             Err(why) => missed.push(format!("`{}` ({why})", crate::plain(&name))),
@@ -172,9 +176,8 @@ fn judge(read: usize, found: &[String], missed: &[String]) -> Check {
     Check::new(FLAGS, Outcome::Human, detail)
 }
 
-fn scan(name: &str, text: &str, priority: &Priority) -> Vec<String> {
+fn scan(name: &str, text: &str, priority: &Priority, rust: bool) -> Vec<String> {
     let lower = name.to_ascii_lowercase();
-    let rust = lower.ends_with(".rs");
     let script = [".sh", ".bash", ".ps1", ".bat", ".cmd"]
         .iter()
         .any(|e| lower.ends_with(e))
@@ -259,7 +262,7 @@ mod tests {
     use super::*;
 
     fn flags(name: &str, text: &str, p: Priority) -> Vec<String> {
-        scan(name, text, &p)
+        scan(name, text, &p, name.ends_with(".rs"))
     }
 
     #[test]
@@ -374,6 +377,18 @@ mod tests {
             c.detail,
             "No red flag in 1 files. Could not read 1: `src/big.rs` (too large).",
         );
+    }
+
+    #[test]
+    fn a_file_rust_code_includes_is_read_as_rust() {
+        let dir = repo(&[
+            ("build.rs", b"include!(\"gen.txt\");"),
+            ("gen.txt", b"use std::net::TcpStream;"),
+            ("notes.txt", STEALS.as_bytes()),
+        ]);
+        let c = check(&dir);
+        std::fs::remove_dir_all(&dir).ok();
+        assert_eq!(c.detail, "`gen.txt:1`: reaches the network while compiling (std::net)");
     }
 
     const DECODE_RUN: &str = "iex ([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($p)))\r\n";
