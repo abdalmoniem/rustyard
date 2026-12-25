@@ -36,7 +36,7 @@ Manifests are data only: unknown fields are rejected and there is no field for s
 - Rust is its largest or second-largest language,
 - each of the six target platforms resolves to exactly one file in the newest release.
 
-When a new app is submitted from a smaller or younger repository, CI scans every file Rustyard would download on VirusTotal. Such apps are labelled New project, with what is known about the file shown before installing.
+When a new app is submitted from a smaller or younger repository, or with files that have no proof of coming from the project's own CI, CI scans every file Rustyard would download on VirusTotal. Apps from smaller or younger repositories are labelled New project, with what is known about the file shown before installing.
 
 The result is one compact `index.json` with a GitHub build-provenance attestation. See [What CI rejects](../CONTRIBUTING.md#what-ci-rejects) and, for what happens after an app is accepted, the [security model](HOW-IT-WORKS.md#security).
 

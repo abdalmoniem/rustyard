@@ -1,7 +1,8 @@
 name: New app recheck
 
-# The New app check waits while VirusTotal is still analysing a file, and
-# writes in its comment when to look again. This runs that check again once the time has come.
+# The New app check waits while VirusTotal is still analysing a file, or when
+# its free requests are used up, and writes in its comment when to look again.
+# This runs that check again once the time has come.
 on:
   schedule:
     - cron: "23 * * * *"

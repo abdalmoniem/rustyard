@@ -72,6 +72,22 @@ rustyard-registry incumbents-added <base.toml> <head.toml> <app.toml>...
 
 Passes when `incumbents.toml` only gains programs that a submitted app names in `alternatives_to`.
 
+### `submitted`
+
+```
+rustyard-registry submitted <pull-request> <base-commit> <head-commit> <manifests-dir> <other-files.txt>
+```
+
+Sorts the files a pull request changes. Writes the manifests it adds or changes to `<manifests-dir>` and the names of the files a maintainer has to read to `<other-files.txt>`, and prints how many apps it touches as workflow outputs. Fails when GitHub's list is empty, broken or shorter than the pull request, when the pull request moved on from `<head-commit>`, or when a path below `registry/apps/` is not a manifest. Run it in a clone of the repository, with `gh` signed in.
+
+### `same-release`
+
+```
+rustyard-registry same-release <registry-dir> <comment.md> <manifest.toml>...
+```
+
+Compares the release each manifest resolves to now with the tag, commit and file hashes the New app check recorded in its comment. Fails when one differs or was not recorded.
+
 ### `fits-main`
 
 ```
@@ -133,7 +149,8 @@ Downloads a file of the `registry` release, and tries again when GitHub does not
 The New app check's look at a submitted app's source, at the release tag Rustyard would install. Each command is its own job, so that the one with the Anthropic key touches nothing of the app but text already collected:
 
 - `kept-reviews` fetches the source reviews earlier runs kept.
-- `clone` fetches each app's source and `crates` lists the crates its programs were built with.
+- `clone` fetches each app's source at its release tag, and leaves none when the tag no longer names the commit in `review.json`.
+- `crates` lists the crates its programs were built with.
 - `sandbox` runs each app's Linux programs, cut off from everything.
 - `collect` picks the files Claude reads.
 - `inspect` runs the free checks: cargo-deny, the fixed rules and the build.

@@ -1,17 +1,24 @@
 name: New app check
 
 # A pull request that adds an app, points one at another repository, or changes
-# which files a listed one downloads (its `[install]` sections), is checked
-# before anyone merges it (CONTRIBUTING.md#how-a-new-app-is-checked):
+# which files a listed one downloads (its `[install]` sections) or which
+# packages it names (`[packages]`), is checked before anyone merges it
+# (CONTRIBUTING.md#how-a-new-app-is-checked). Every path below registry/apps/
+# is a manifest or stops the check, and so does a list of changed files that
+# GitHub did not give in full.
 #
-# - review: where its files came from (provenance), who publishes it, how old
-#   the release is and, for a new project, VirusTotal's verdict.
+# - review: which commit the release tag names, where its files came from
+#   (provenance) and which commit they were built from, who publishes it,
+#   whether its packages point to its repository, how old the release is and
+#   VirusTotal's verdict. VirusTotal is asked about new projects, and about
+#   files without proof of coming from the project's own CI.
 # - inspect: cargo-deny on its dependencies, each crate it builds from a copy
 #   in its repository compared with crates.io, fixed rules over its source, and
 #   the crates in its programs compared with that source.
 # - collect and source: Claude reading its source and those copies' changes at
 #   the release tag. `collect` picks the files, so that the job with the key
-#   handles only their text.
+#   handles only their text. A file that matters and that nobody read goes to
+#   a maintainer.
 #   Claude is paid for, so `source` runs last, and not while another check has
 #   failed (❌) or waits (⏳). It reads each release once per pull request, and
 #   never a draft or one on `hold`.
@@ -22,12 +29,15 @@ name: New app check
 #   `waiting on maintainer` label say so.
 # - gate: sets the `Malware check` status on every pull request, which main
 #   requires before a merge. It passes when no app needs a check, when the
-#   verdict passed, or when the source review is clean and a maintainer
+#   verdict passed, or when Claude found nothing suspicious and a maintainer
 #   accepted the rest with the `merge` label.
 # - merge: only after a maintainer adds the `merge` label. The pull request
 #   merges once CI passes if no check failed and Claude found nothing
 #   suspicious: adding the label accepts what else a maintainer was asked to
-#   decide. Otherwise it says why and takes the label off. One that
+#   decide. Right before the merge it compares the current release with the
+#   one in the comment, and a newer one has to be checked first. The `hold`
+#   label stops it, and so does `blocked` when a person added it. Otherwise
+#   it says why and takes the label off. One that
 #   changes more than new apps is merged by hand. An app listed without proof
 #   of its build has no Verified build badge, which the Registry workflow
 #   sets.
@@ -39,7 +49,9 @@ name: New app check
 # pull_request_target gives pull requests from forks the keys, so every job
 # runs only the base branch's code and treats what the pull request submits
 # as data: it never checks out the pull request. The jobs that read or run
-# the app's code get no key and no write access.
+# the app's code get no key and no write access. The review job writes down
+# the commit of the release tag, and the jobs that fetch the source stop when
+# the tag names another one.
 #
 # A maintainer can check apps that are already listed again by adding the
 # `recheck` label to a pull request that changes their manifests. On a pull
@@ -111,56 +123,12 @@ jobs:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
         run: |
-          mkdir -p "$RUNNER_TEMP/submitted" out
-          : > out/other-files.txt
-          git fetch -q --depth=1 origin "$HEAD_SHA"
-          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR/files" --paginate \
-            --jq '.[] | [.status, .filename] | @tsv' > "$RUNNER_TEMP/files.tsv"
-          only_new=true
-          all_added=true
-          incumbents=false
-          while IFS=$'\t' read -r status f; do
-            if [[ $status == added && $f =~ ^registry/apps/[a-z0-9][a-z0-9-]*\.toml$ ]]; then :
-            elif [[ $status == modified && $f == registry/incumbents.toml ]]; then
-              incumbents=true
-              git show "FETCH_HEAD:$f" | head -c 1048576 > "$RUNNER_TEMP/incumbents-head.toml"
-            else
-              only_new=false
-              printf '%s\n' "$f" >> out/other-files.txt
-            fi
-            [[ $f =~ ^registry/apps/[a-z0-9][a-z0-9-]*\.toml$ ]] || continue
-            [ "$status" = added ] || all_added=false
-            [ "$status" != removed ] || continue
-            git show "FETCH_HEAD:$f" | head -c 65536 > "$RUNNER_TEMP/submitted/${f##*/}"
-          done < "$RUNNER_TEMP/files.tsv"
-          ls "$RUNNER_TEMP/submitted"
-          count=$(find "$RUNNER_TEMP/submitted" -name '*.toml' | wc -l)
-          [ "$count" -gt 0 ] || { only_new=false; all_added=false; }
-          if [ "$only_new" = true ] && [ "$incumbents" = true ]; then
-            merge_base=$(gh api "repos/$GITHUB_REPOSITORY/compare/$BASE_SHA...$HEAD_SHA" --jq .merge_base_commit.sha)
-            git fetch -q --depth=1 origin "$merge_base"
-            git show "$merge_base:registry/incumbents.toml" > "$RUNNER_TEMP/incumbents-base.toml"
-            cargo run -q -p rustyard-core --bin rustyard-registry -- incumbents-added "$RUNNER_TEMP/incumbents-base.toml" \
-              "$RUNNER_TEMP/incumbents-head.toml" "$RUNNER_TEMP"/submitted/*.toml || {
-                only_new=false
-                echo registry/incumbents.toml >> out/other-files.txt
-              }
-          fi
-          input=$({
-            echo "$only_new"
-            cat out/other-files.txt
-            for f in "$RUNNER_TEMP"/submitted/*.toml; do
-              [ -e "$f" ] || continue
-              echo "== ${f##*/}"
-              cat "$f"
-            done
-          } | sha256sum | cut -c1-16)
-          {
-            echo "apps=$count"
-            echo "only_new=$only_new"
-            echo "all_added=$all_added"
-            echo "input=$input"
-          } >> "$GITHUB_OUTPUT"
+          mkdir -p out
+          cargo build -q -p rustyard-core --bin rustyard-registry
+          target/debug/rustyard-registry submitted "$PR" "$BASE_SHA" "$HEAD_SHA" out/submitted out/other-files.txt \
+            > "$RUNNER_TEMP/submitted.txt"
+          tee -a "$GITHUB_OUTPUT" < "$RUNNER_TEMP/submitted.txt"
+          ls out/submitted
       - name: Keep the last verdict when the push changed no manifest
         id: same
         if: >-
@@ -214,7 +182,9 @@ jobs:
           RUSTYARD_RECHECK: ${{ contains(github.event.pull_request.labels.*.name, 'recheck') }}
           PR_AUTHOR: ${{ github.event.pull_request.user.login }}
           PR: ${{ github.event.pull_request.number }}
-        run: out/rustyard-registry review registry out/review.json "$RUNNER_TEMP"/submitted/*.toml
+        run: |
+          shopt -s nullglob
+          out/rustyard-registry review registry out/review.json out/submitted/*.toml
       - name: Fetch the source reviews of earlier runs
         if: steps.read.outputs.apps != '0' && steps.same.outputs.previous == ''
         env:
@@ -414,6 +384,7 @@ jobs:
     outputs:
       outcome: ${{ steps.verdict.outputs.outcome }}
       cleared: ${{ steps.verdict.outputs.cleared }}
+      scanned: ${{ steps.verdict.outputs.scanned }}
       merge: ${{ steps.merge.outputs.merge }}
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
@@ -503,7 +474,7 @@ jobs:
             gh api -X DELETE "repos/$GITHUB_REPOSITORY/issues/$PR/labels/$(jq -rn --arg l "$l" '$l | @uri')" > /dev/null
           done
       # Adding `merge` accepts what a maintainer was asked to decide, but not a
-      # failed check or a source review that is not clean.
+      # failed check, a source review that is not clean or a missing scan.
       - name: Decide whether to merge
         id: merge
         if: >-
@@ -511,14 +482,13 @@ jobs:
           steps.verdict.outputs.outcome != 'none' && steps.verdict.outputs.outcome != 'wait'
         env:
           OUTCOME: ${{ steps.verdict.outputs.outcome }}
+          CLEARED: ${{ steps.verdict.outputs.cleared }}
           ONLY_NEW: ${{ needs.review.outputs.only_new }}
         run: |
-          clean=$(jq '[.[] | select(.check.name == "Source review") | .check.outcome] |
-            length > 0 and all(. == "pass" or . == "noted")' parts/source/source.json 2>/dev/null || echo false)
           if [ "$OUTCOME" = fail ]; then
             why="a check failed (❌)."
-          elif [ "$clean" != true ]; then
-            why="Claude's source review is not clean."
+          elif [ "$CLEARED" != true ]; then
+            why="Claude's source review is not clean, or VirusTotal is not done."
           elif [ "$ONLY_NEW" != true ]; then
             why="it changes more than new apps, so a maintainer merges it by hand."
           else
@@ -569,17 +539,19 @@ jobs:
           APPS: ${{ needs.review.outputs.apps }}
           OUTCOME: ${{ needs.verdict.outputs.outcome }}
           CLEARED: ${{ needs.verdict.outputs.cleared }}
+          SCANNED: ${{ needs.verdict.outputs.scanned }}
         run: |
           state=pending
           if [ "$REVIEW" != success ] || [ -z "$APPS" ]; then
             state=error
-            text="The New app check did not finish: add the recheck label"
+            text="The New app check did not finish: see its log, then add the recheck label"
           elif [ "$APPS" = 0 ]; then
             state=success
             text="No app to check"
           elif [ "$CLEARED" = true ]; then
             state=success
             text="Checked for malware"
+            [ "$SCANNED" = true ] || text="Checked for malware, not all of it by VirusTotal"
           else
             case "$OUTCOME" in
               none) state=success; text="No new app or changed downloads to check" ;;
@@ -596,7 +568,8 @@ jobs:
 
   # Merges a pull request a maintainer added the `merge` label to, once the
   # verdict allows it and every other workflow on its commit passed. The
-  # `hold` label stops it. The merge uses GITHUB_TOKEN, which starts no
+  # `hold` label stops it, and a `blocked` label a person added (triage also
+  # sets that one by itself). The merge uses GITHUB_TOKEN, which starts no
   # workflow, so it starts the Registry workflow itself to publish the index,
   # and the Thanks workflow to thank the author.
   merge:
@@ -680,9 +653,40 @@ jobs:
             tail -n 30 <<<"$out"
             echo '```'
           } > "$RUNNER_TEMP/why.md"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        if: steps.fits.outputs.fits == 'true'
+        with:
+          artifact-ids: ${{ needs.review.outputs.artifact }}
+          path: review
+      # Waiting for CI can take over an hour, and the site offers whatever the
+      # newest release is after the merge.
+      - name: Check the release is still the one that was checked
+        id: release
+        if: steps.fits.outputs.fits == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          shopt -s nullglob
+          id=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/comments" --paginate \
+            --jq '.[] | select(.user.login == "github-actions[bot]" and (.body | startswith("<!-- rustyard-review -->"))) | .id' | tail -n1)
+          gh api "repos/$GITHUB_REPOSITORY/issues/comments/$id" --jq .body > "$RUNNER_TEMP/checked.md"
+          if out=$(target/debug/rustyard-registry same-release registry "$RUNNER_TEMP/checked.md" review/submitted/*.toml 2>&1); then
+            echo "$out"
+            echo "same=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "$out"
+          {
+            echo "what it would list is not what was checked:"
+            echo
+            echo '```text'
+            tail -n 30 <<<"$out"
+            echo '```'
+          } > "$RUNNER_TEMP/why.md"
       - name: Merge
         id: merged
-        if: steps.fits.outputs.fits == 'true'
+        if: steps.release.outputs.same == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           PR: ${{ github.event.pull_request.number }}
@@ -690,11 +694,19 @@ jobs:
           TITLE: ${{ github.event.pull_request.title }}
         run: |
           state=$(gh pr view "$PR" -R "$GITHUB_REPOSITORY" --json labels,isDraft,headRefOid \
-            --jq '[.isDraft, .headRefOid, ([.labels[].name] | index("hold") != null, index("merge") != null)] | @tsv')
-          IFS=$'\t' read -r draft head hold wanted <<<"$state"
+            --jq '[.isDraft, .headRefOid, ([.labels[].name] | index("hold") != null, index("merge") != null, index("blocked") != null)] | @tsv')
+          IFS=$'\t' read -r draft head hold wanted blocked <<<"$state"
           if [ "$draft" = true ] || [ "$hold" = true ] || [ "$head" != "$SHA" ] || [ "$wanted" != true ]; then
             echo "why=it changed, is a draft, is on hold or lost the merge label." >> "$GITHUB_OUTPUT"
             exit 0
+          fi
+          if [ "$blocked" = true ]; then
+            by=$(gh api "repos/$GITHUB_REPOSITORY/issues/$PR/events?per_page=100" --paginate \
+              --jq '.[] | select(.event == "labeled" and .label.name == "blocked") | .actor.type' | tail -n1)
+            if [ "$by" != Bot ]; then
+              echo "why=a maintainer added the blocked label." >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
           fi
           gh pr merge "$PR" -R "$GITHUB_REPOSITORY" --squash --match-head-commit "$SHA" \
             --subject "$TITLE (#$PR)" --body "Merged by the New app check after a maintainer added the merge label."
